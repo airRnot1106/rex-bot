@@ -1,4 +1,4 @@
--- usage: luajit test/ui.test.lua, from rex-bot
+-- usage: luajit test/ui.test.lua, from the root of the repository
 package.path = "lua/?.lua;" .. package.path
 local ui = require("rex-bot.ui")
 

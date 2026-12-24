@@ -1,4 +1,4 @@
--- usage: luajit test/markdown.test.lua, from rex-bot
+-- usage: luajit test/markdown.test.lua, from the root of the repository
 package.path = "lua/?.lua;" .. package.path
 local markdown = require("rex-bot.markdown")
 
