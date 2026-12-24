@@ -6,7 +6,7 @@ import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Bot, BotSource, Message } from "./types.ts";
+import type { Bot, Message } from "./types.ts";
 
 const PREFIX = "hermes:";
 const OVERDUE_MS = 5 * 60 * 1000;
@@ -39,10 +39,6 @@ export function hermesHome(): string {
   return process.env["REX_BOT_HERMES_HOME"] ?? join(homedir(), ".hermes");
 }
 
-export function isHermes(botId: string): boolean {
-  return botId.startsWith(PREFIX);
-}
-
 function iso(seconds: number): string {
   return new Date(seconds * 1000).toISOString();
 }
@@ -51,8 +47,7 @@ function utc(at: string | null | undefined): string | null {
   return at == null ? null : new Date(at).toISOString();
 }
 
-export class HermesSource implements BotSource {
-  readonly id = "hermes";
+export class HermesSource {
   #profiles: string;
   #seenAt: (botId: string) => string | null;
 
@@ -63,7 +58,7 @@ export class HermesSource implements BotSource {
 
   #dir(botId: string): string {
     const name = botId.slice(PREFIX.length);
-    if (!isHermes(botId) || !this.#profilesWithJobs().includes(name)) throw new Error(`no such bot: ${botId}`);
+    if (!botId.startsWith(PREFIX) || !this.#profilesWithJobs().includes(name)) throw new Error(`no such bot: ${botId}`);
     return join(this.#profiles, name);
   }
 

@@ -9,7 +9,7 @@ import type { InboxRequest } from "../src/types.ts";
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 
 function inbox() {
-  const env = { ...process.env, REX_BOT_STATE_DIR: mkdtempSync(join(tmpdir(), "reask-")), OPENBOT_DB: "/nonexistent", REX_BOT_HERMES_HOME: "/nonexistent", REX_BOT_EXECUTOR: "fake" };
+  const env = { ...process.env, REX_BOT_STATE_DIR: mkdtempSync(join(tmpdir(), "reask-")), REX_BOT_HERMES_HOME: "/nonexistent", REX_BOT_EXECUTOR: "fake" };
   const run = (args: string[], extra: Record<string, string> = {}, input = "") =>
     spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ...extra }, input, encoding: "utf8" });
   const requests = (): InboxRequest[] =>

@@ -5,12 +5,11 @@ import { FakeExecutor } from "../../src/fake-executor.ts";
 import { Store } from "../../src/store.ts";
 import type { InboxRequest } from "../../src/types.ts";
 import { CLI, type Run, expectOk, runCli, workspace } from "./cli.ts";
-import { type FixtureBot, writeOpenBotDb } from "./openbot-fixture.ts";
 
 export type Harness = {
   root: string;
   stateDir: string;
-  dbPath: string;
+  hermesHome: string;
   env: Record<string, string>;
   cli: (...args: string[]) => Record<string, unknown>;
   raw: (args: string[], extraEnv?: Record<string, string>, cli?: string) => Run;
@@ -19,17 +18,23 @@ export type Harness = {
   add: (request: InboxRequest) => void;
 };
 
-export function harness(bots: FixtureBot[] = []): Harness {
+export function harness(): Harness {
   const space = workspace();
   after(space.cleanup);
-  const dbPath = writeOpenBotDb(space.openbotDir, bots);
-  const env = { REX_BOT_STATE_DIR: space.stateDir, OPENBOT_DB: dbPath, REX_BOT_HERMES_HOME: join(space.root, "hermes"), REX_BOT_EXECUTOR: "fake" };
+  const hermesHome = join(space.root, "hermes");
+  const env = {
+    REX_BOT_STATE_DIR: space.stateDir,
+    REX_BOT_HERMES_HOME: hermesHome,
+    // A closed port, which keeps the tests away from a Hermes on this machine
+    REX_BOT_HERMES_API: "http://127.0.0.1:9",
+    REX_BOT_EXECUTOR: "fake",
+  };
   const raw = (args: string[], extraEnv: Record<string, string> = {}, cli = CLI) =>
     runCli(args, { ...env, ...extraEnv }, cli);
   return {
     root: space.root,
     stateDir: space.stateDir,
-    dbPath,
+    hermesHome,
     env,
     raw,
     cli: (...args: string[]) => expectOk(raw(args)),

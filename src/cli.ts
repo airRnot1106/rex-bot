@@ -9,8 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { CLEAR_ALL, type Report, reports, sequences } from "./activity.ts";
 import { MergeExecutor } from "./merge-executor.ts";
 import { FakeExecutor } from "./fake-executor.ts";
-import { HermesSource, hermesHome, isHermes } from "./hermes.ts";
-import { OpenBotSource } from "./openbot.ts";
+import { HermesSource, hermesHome } from "./hermes.ts";
 import { toParts } from "./spec.ts";
 import { Store } from "./store.ts";
 import { type Executor, type InboxRequest, type Message, type RequestState, type Snapshot, type Source, type Thread } from "./types.ts";
@@ -40,10 +39,6 @@ function stateDir(): string {
   return process.env["REX_BOT_STATE_DIR"] ?? join(homedir(), ".local", "state", "rex-bot");
 }
 
-function openbotPath(): string | null {
-  return process.env["OPENBOT_DB"] ?? null;
-}
-
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -56,40 +51,23 @@ function need(value: string | undefined, what: string): string {
 function snapshot(store: Store, now: Date): Snapshot {
   const sources: Source[] = [];
   let bots: Snapshot["bots"] = [];
-  const openbot = openbotPath();
-  if (openbot !== null) {
-    let source: OpenBotSource | null = null;
-    try {
-      source = new OpenBotSource(openbot, (botId) => store.seenAt(botId));
-      bots = source.bots(now);
-      sources.push({ id: "openbot", ok: true, error: null });
-    } catch (error) {
-      sources.push({ id: "openbot", ok: false, error: reason(error) });
-    } finally {
-      source?.close();
-    }
-  }
-  let hermes: HermesSource | null = null;
-  const hermesWatch: string[] = [];
+  // The store's own WAL is left out: reading makes and removes it, and what it held then moves inbox.db
+  const watch = [join(stateDir(), "inbox.db")];
   if (existsSync(join(hermesHome(), "profiles"))) {
     try {
-      hermes = new HermesSource(hermesHome(), (botId) => store.seenAt(botId));
+      const hermes = new HermesSource(hermesHome(), (botId) => store.seenAt(botId));
       const sending = store.sendingBots(now);
-      const own = hermes.bots(now).map((bot) => (sending.includes(bot.id) ? { ...bot, activity: "working" as const } : bot));
-      bots = [...own, ...bots];
-      hermesWatch.push(...hermes.watch());
+      bots = hermes.bots(now).map((bot) => (sending.includes(bot.id) ? { ...bot, activity: "working" as const } : bot));
+      watch.push(...hermes.watch());
       sources.push({ id: "hermes", ok: true, error: null });
     } catch (error) {
       sources.push({ id: "hermes", ok: false, error: reason(error) });
     }
   }
-  // The store's own WAL is left out: reading makes and removes it, and what it held then moves inbox.db
-  const openbotWatch = openbot === null ? [] : [openbot, `${openbot}-wal`];
-  const watch = [...openbotWatch, join(stateDir(), "inbox.db"), ...hermesWatch];
   return { generatedAt: now.toISOString(), watch, sources, bots, requests: store.forSnapshot() };
 }
 
-function hermesThread(store: Store, botId: string): Thread {
+function thread(store: Store, botId: string): Thread {
   const said = new HermesSource(hermesHome(), (id) => store.seenAt(id)).thread(botId, THREAD_LIMIT);
   // Hermes writes a message down once it is delivered, which is before the answer is there
   const waiting = store
@@ -97,20 +75,6 @@ function hermesThread(store: Store, botId: string): Thread {
     .filter((reply) => reply.delivery !== "sent" && !said.some((m) => m.author === "owner" && m.text === reply.text && m.at >= reply.at));
   const messages = [...said, ...waiting].sort((a, b) => a.at.localeCompare(b.at));
   return { botId, messages: messages.slice(-THREAD_LIMIT) };
-}
-
-function thread(store: Store, botId: string): Thread {
-  if (isHermes(botId)) return hermesThread(store, botId);
-  const openbot = openbotPath();
-  if (openbot === null) throw new Error(`no such bot: ${botId}`);
-  const source = new OpenBotSource(openbot, (id) => store.seenAt(id));
-  try {
-    const merged = [...source.thread(botId, THREAD_LIMIT), ...store.replies(botId)];
-    merged.sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at.localeCompare(b.at)));
-    return { botId, messages: merged.slice(-THREAD_LIMIT) };
-  } finally {
-    source.close();
-  }
 }
 
 function parseRequest(text: string, now: string): InboxRequest {
@@ -325,13 +289,13 @@ async function run(argv: string[]): Promise<unknown> {
         const botId = need(rest[0], "a bot id");
         const text = need(rest[1], "the reply text");
         const message: Message = store.addReply(randomUUID(), botId, text, at);
-        if (isHermes(botId)) deliverLater(botId);
+        deliverLater(botId);
         return { message };
       }
       case "deliver":
         return await deliver(store, need(rest[0], "a bot id"));
       case "work":
-        store.waitingBots().filter(isHermes).forEach(deliverLater);
+        store.waitingBots().forEach(deliverLater);
         return work(store, executor(), () => new Date());
       case "offer": {
         const botId = need(rest[0], "a bot id");

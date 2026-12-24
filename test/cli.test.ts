@@ -1,39 +1,51 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { InboxRequest, Message, Snapshot, Thread } from "../src/types.ts";
 import { CLI } from "./helpers/cli.ts";
-import { harness } from "./helpers/harness.ts";
-import type { FixtureBot } from "./helpers/openbot-fixture.ts";
+import { type Harness, harness } from "./helpers/harness.ts";
+import { addSession, profileDir, writeProfile } from "./helpers/hermes-home.ts";
 import { makeRequest } from "./helpers/request.ts";
 
-const BOT: FixtureBot = {
-  id: "bot-1",
-  name: "Card Bot",
-  preview: "one pull request is ready",
-  messages: [
-    { id: "m1", author: "assistant", itemType: "agentMessage", text: "one pull request is ready", at: "2026-12-24T02:00:00.000Z" },
-  ],
-};
+const BOT = "hermes:alpha";
+const RUN_AT = Date.parse("2026-12-24T02:00:00Z") / 1000;
+
+function inbox(): Harness {
+  const space = harness();
+  const db = writeProfile(space.hermesHome, "alpha", { name: "Card Bot" });
+  addSession(db, "run", "cron", RUN_AT, [["assistant", "one pull request is ready"]]);
+  db.close();
+  return space;
+}
 
 describe("the rex-bot CLI", () => {
   it("reports the source it read and the requests it holds", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     const snapshot = space.cli("snapshot") as unknown as Snapshot;
-    assert.deepEqual(snapshot.sources, [{ id: "openbot", ok: true, error: null }]);
+    assert.deepEqual(snapshot.sources, [{ id: "hermes", ok: true, error: null }]);
     assert.deepEqual(snapshot.bots.map((bot) => bot.name), ["Card Bot"]);
     assert.deepEqual(snapshot.requests.map((request) => request.id), ["r1"]);
     assert.ok(Date.parse(snapshot.generatedAt) > 0);
   });
 
-  it("still returns stored requests when the source is gone", () => {
-    const space = harness([BOT]);
+  it("holds requests on a machine without Hermes", () => {
+    const space = harness();
     space.add(makeRequest({ id: "r1" }));
-    const run = space.raw(["snapshot"], { OPENBOT_DB: "/nowhere/openbot.db" });
-    assert.equal(run.status, 0);
-    const snapshot = run.json as unknown as Snapshot;
+    const snapshot = space.cli("snapshot") as unknown as Snapshot;
+    assert.deepEqual([snapshot.sources, snapshot.bots], [[], []]);
+    assert.deepEqual(snapshot.requests.map((request) => request.id), ["r1"]);
+  });
+
+  it("still returns stored requests when a bot's schedule cannot be read", () => {
+    const space = inbox();
+    space.add(makeRequest({ id: "r1" }));
+    writeFileSync(join(profileDir(space.hermesHome, "alpha"), "cron", "jobs.json"), "{");
+    const snapshot = space.cli("snapshot") as unknown as Snapshot;
     assert.equal(snapshot.sources[0]?.ok, false);
     assert.match(snapshot.sources[0]?.error ?? "", /.+/);
     assert.deepEqual(snapshot.bots, []);
@@ -41,35 +53,41 @@ describe("the rex-bot CLI", () => {
   });
 
   it("marks the source down when the schema is not the one it knows", () => {
-    const space = harness([BOT]);
-    spawnSync("sqlite3", [space.dbPath, "drop table projection_routine_triggers;"]);
+    const space = inbox();
+    const db = new DatabaseSync(join(profileDir(space.hermesHome, "alpha"), "state.db"));
+    db.exec("drop table messages");
+    db.close();
     const snapshot = space.cli("snapshot") as unknown as Snapshot;
     assert.equal(snapshot.sources[0]?.ok, false);
-    assert.match(snapshot.sources[0]?.error ?? "", /projection_routine_triggers/);
+    assert.match(snapshot.sources[0]?.error ?? "", /messages/);
   });
 
-  it("merges queued replies into the thread in time order", () => {
-    const space = harness([BOT]);
-    const reply = space.cli("reply", "bot-1", "go ahead")["message"] as Message;
+  it("puts a reply after the report, and says so when Hermes cannot be reached", async () => {
+    const space = inbox();
+    const reply = space.cli("reply", BOT, "go ahead")["message"] as Message;
     assert.equal(reply.delivery, "queued");
-    const thread = space.cli("thread", "bot-1") as unknown as Thread;
-    assert.deepEqual(thread.messages.map((message) => [message.author, message.delivery]), [
-      ["bot", "sent"],
-      ["owner", "queued"],
+    const said = () =>
+      (space.cli("thread", BOT) as unknown as Thread).messages.map((message) => [message.author, message.text, message.delivery]);
+    for (let i = 0; i < 50 && said()[1]?.[2] !== "failed"; i++) await sleep(100);
+    assert.deepEqual(said(), [
+      ["bot", "one pull request is ready", "sent"],
+      ["owner", "go ahead", "failed"],
     ]);
   });
 
-  it("marks a bot read in our store and leaves OpenBot's untouched", () => {
-    const space = harness([BOT]);
-    const before = readFileSync(space.dbPath);
-    const result = space.cli("seen", "bot-1");
-    assert.equal(result["botId"], "bot-1");
-    assert.equal(space.store().seenAt("bot-1"), result["seenAt"]);
-    assert.deepEqual(readFileSync(space.dbPath), before);
+  it("marks a bot read in our store and leaves Hermes's untouched", () => {
+    const space = inbox();
+    const path = join(profileDir(space.hermesHome, "alpha"), "state.db");
+    const before = readFileSync(path);
+    const result = space.cli("seen", BOT);
+    assert.equal(result["botId"], BOT);
+    assert.equal(space.store().seenAt(BOT), result["seenAt"]);
+    assert.equal((space.cli("snapshot") as unknown as Snapshot).bots[0]?.unread, 0);
+    assert.deepEqual(readFileSync(path), before);
   });
 
   it("reports where a request stands when the same decision arrives twice", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     const first = space.cli("decide", "r1", "approve")["request"] as InboxRequest;
     const second = space.cli("decide", "r1", "approve")["request"] as InboxRequest;
@@ -78,7 +96,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("names the state that blocks a decision", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     space.cli("decide", "r1", "reject");
     const run = space.raw(["decide", "r1", "approve"]);
@@ -87,7 +105,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("finishes a question with the answer the owner wrote", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "q1", kind: "question", action: null, target: null, options: ["yes", "no"] }));
     const request = space.cli("answer", "q1", "yes, go on")["request"] as InboxRequest;
     assert.equal(request.state, "done");
@@ -96,7 +114,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("refuses to answer a review", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     const run = space.raw(["answer", "r1", "yes"]);
     assert.equal(run.status, 1);
@@ -104,7 +122,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("reads a request from stdin and ignores a repeat", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     const request = makeRequest({ id: "r1" });
     const first = spawnSync(process.execPath, [CLI, "add", "-"], {
       encoding: "utf8",
@@ -124,7 +142,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("rejects a request with no id", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     const run = spawnSync(process.execPath, [CLI, "add", "-"], {
       encoding: "utf8",
       env: { ...process.env, ...space.env },
@@ -135,7 +153,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("executes an approved request once and then has nothing left to do", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     space.cli("decide", "r1", "approve");
     assert.deepEqual(space.cli("work")["executed"], [{ id: "r1", result: "done", state: "done" }]);
@@ -144,7 +162,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("replaces a request whose target moved with a fresh one at the new revision", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     space.add(makeRequest({ id: "r1" }));
     space.executor().writeTarget(
       { kind: "pull_request", repo: "example/app", number: 12, revision: "rev-two" },
@@ -161,7 +179,7 @@ describe("the rex-bot CLI", () => {
   });
 
   it("explains itself when the command is not one it has", () => {
-    const space = harness([BOT]);
+    const space = inbox();
     const run = space.raw(["nonsense"]);
     assert.equal(run.status, 1);
     assert.match(String(run.json["error"]), /unknown command: nonsense/);
@@ -169,7 +187,7 @@ describe("the rex-bot CLI", () => {
 });
 
 it("fails an approved merge when the merge tool is missing, and never says that it is done", () => {
-  const space = harness([BOT]);
+  const space = inbox();
   space.add(makeRequest({ id: "r1" }));
   space.cli("decide", "r1", "approve");
   space.raw(["work"], { REX_BOT_EXECUTOR: "", REX_BOT_MERGE_TOOL: "/nowhere/tool" });

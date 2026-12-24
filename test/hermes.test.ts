@@ -3,40 +3,27 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { after, describe, it } from "node:test";
 import { MergeExecutor } from "../src/merge-executor.ts";
 import { HermesSource } from "../src/hermes.ts";
 import type { Snapshot, Thread } from "../src/types.ts";
 import { workspace } from "./helpers/cli.ts";
 import { harness } from "./helpers/harness.ts";
+import { addSession, writeProfile } from "./helpers/hermes-home.ts";
 import { makeRequest } from "./helpers/request.ts";
 
 const RUN_AT = Date.parse("2026-12-24T00:10:00Z") / 1000;
 
 function writeHome(home: string, job: object = {}): DatabaseSync {
-  const dir = join(home, "profiles", "beta");
-  mkdirSync(join(dir, "cron"), { recursive: true });
-  writeFileSync(join(dir, ".env"), "API_SERVER_ENABLED=true\nAPI_SERVER_KEY=secret\n");
-  const scheduled = { name: "Text Bot", enabled: true, next_run_at: "2026-12-25T09:10:00+09:00", last_run_at: "2026-12-24T09:10:30+09:00", last_status: "ok" };
-  writeFileSync(join(dir, "cron", "jobs.json"), JSON.stringify({ jobs: [{ ...scheduled, ...job }] }));
-  const db = new DatabaseSync(join(dir, "state.db"));
-  db.exec(`create table sessions (id text primary key, source text, started_at real, ended_at real);
-    create table messages (id integer primary key, session_id text, role text, content text, tool_calls text, timestamp real);`);
-  session(db, "run", "cron", RUN_AT, [
+  const db = writeProfile(home, "beta", { name: "Text Bot", ...job });
+  addSession(db, "run", "cron", RUN_AT, [
     ["user", "instructions"],
     ["assistant", "let me look", '[{"id":"call"}]'],
     ["tool", "output"],
     ["assistant", "one PR stopped"],
   ]);
   return db;
-}
-
-function session(db: DatabaseSync, id: string, source: string, at: number, messages: [string, string, string?][], end: number | null = at + 9): void {
-  db.prepare("insert into sessions values (?, ?, ?, ?)").run(id, source, at, end);
-  messages.forEach(([role, text, calls], i) => {
-    db.prepare("insert into messages (session_id, role, content, tool_calls, timestamp) values (?, ?, ?, ?, ?)").run(id, role, text, calls ?? null, at + i + 1);
-  });
 }
 
 function source(job: object = {}, seen: string | null = null): { hermes: HermesSource; db: DatabaseSync } {
@@ -80,14 +67,14 @@ describe("the Hermes source", () => {
 
   it("shows a reply once, although a fork copies what came before it", () => {
     const { hermes, db } = source();
-    session(db, "fork", "api_server", RUN_AT + 100, [["user", "why?"], ["assistant", "a conflict"]]);
+    addSession(db, "fork", "api_server", RUN_AT + 100, [["user", "why?"], ["assistant", "a conflict"]]);
     db.prepare("insert into messages (session_id, role, content, timestamp) values ('fork', 'assistant', 'one PR stopped', ?)").run(RUN_AT + 4);
     assert.deepEqual(said(hermes), [["bot", "one PR stopped"], ["owner", "why?"], ["bot", "a conflict"]]);
   });
 
   it("leaves out runs with nothing to report", () => {
     const { hermes, db } = source();
-    session(db, "quiet", "cron", RUN_AT + 100, [["assistant", "[SILENT]"]]);
+    addSession(db, "quiet", "cron", RUN_AT + 100, [["assistant", "[SILENT]"]]);
     assert.deepEqual(said(hermes), [["bot", "one PR stopped"]]);
   });
 
@@ -106,8 +93,32 @@ describe("the Hermes source", () => {
 
   it("calls a bot working during a run", () => {
     const { hermes, db } = source();
-    session(db, "live", "cron", RUN_AT + 60, [], null);
+    addSession(db, "live", "cron", RUN_AT + 60, [], null);
     assert.equal(hermes.bots(new Date((RUN_AT + 90) * 1000))[0]?.activity, "working");
+  });
+
+  it("calls a bot overdue only once its next run is more than five minutes past", () => {
+    const activityOf = (job: object) => source(job).hermes.bots(new Date("2026-12-24T06:00:00Z"))[0]?.activity;
+    assert.equal(activityOf({ next_run_at: "2026-12-24T05:50:00Z" }), "overdue");
+    assert.equal(activityOf({ next_run_at: "2026-12-24T05:57:00Z" }), "idle");
+    assert.equal(activityOf({ next_run_at: "2026-12-24T05:50:00Z", enabled: false }), "idle");
+  });
+
+  it("tells the last success only when the last run succeeded", () => {
+    const lastSuccess = (job: object) => source(job).hermes.bots(new Date())[0]?.lastSuccessAt;
+    assert.equal(lastSuccess({}), "2026-12-24T00:10:30.000Z");
+    assert.equal(lastSuccess({ last_status: "error" }), null);
+  });
+
+  it("keeps the newest messages when there are too many, oldest first", () => {
+    const { hermes, db } = source();
+    addSession(db, "fork", "api_server", RUN_AT + 100, [["user", "why?"], ["assistant", "a conflict"]]);
+    assert.deepEqual(hermes.thread("hermes:beta", 2).map((m) => m.text), ["why?", "a conflict"]);
+  });
+
+  it("refuses a bot it does not have", () => {
+    assert.throws(() => source().hermes.thread("hermes:ghost", 50), /no such bot: hermes:ghost/);
+    assert.throws(() => source().hermes.thread("ghost", 50), /no such bot: ghost/);
   });
 
   it("refuses a bot id that leads out of the profiles", () => {
@@ -117,10 +128,9 @@ describe("the Hermes source", () => {
 
 describe("a reply to a Hermes bot", () => {
   function world(url: string) {
-    const space = harness([]);
-    const home = space.env["REX_BOT_HERMES_HOME"] as string;
+    const space = harness();
     after(() => db.close());
-    const db = writeHome(home);
+    const db = writeHome(space.hermesHome);
     space.env["REX_BOT_HERMES_API"] = url;
     const cli = (...args: string[]) => space.raw(args, { REX_BOT_HERMES_API: url }).json;
     const replies = () => (cli("thread", "hermes:beta") as unknown as Thread).messages.filter((m) => m.author === "owner").map((m) => m.delivery);
@@ -146,7 +156,7 @@ describe("a reply to a Hermes bot", () => {
   it("goes on in a conversation that was already forked", async () => {
     const hermes = await api();
     const { cli, db } = world(hermes.url);
-    session(db, "fork", "api_server", RUN_AT + 100, [["user", "why?"], ["assistant", "a conflict"]]);
+    addSession(db, "fork", "api_server", RUN_AT + 100, [["user", "why?"], ["assistant", "a conflict"]]);
     cli("reply", "hermes:beta", "thanks");
     await until(() => hermes.calls.length === 1);
     assert.equal(hermes.calls[0]?.[0], "/p/beta/api/sessions/fork/chat");
@@ -165,7 +175,7 @@ describe("a reply to a Hermes bot", () => {
   });
 
   it("is taken by one sender at a time, in order", () => {
-    const store = harness([]).store();
+    const store = harness().store();
     const now = new Date();
     store.addReply("a", "hermes:beta", "first", now.toISOString());
     store.addReply("b", "hermes:beta", "second", new Date(now.getTime() + 1).toISOString());
@@ -178,7 +188,7 @@ describe("a reply to a Hermes bot", () => {
 
 describe("what a bot offers for approval", () => {
   it("adds new requests, withdraws stale ones, and does not ask again about a rejected one", () => {
-    const store = harness([]).store();
+    const store = harness().store();
     const at = "2026-12-24T00:00:00.000Z";
     const [a, b, c] = ["a", "b", "c"].map((id) => makeRequest({ id, botId: "keeper" })) as [ReturnType<typeof makeRequest>, ReturnType<typeof makeRequest>, ReturnType<typeof makeRequest>];
     store.insert(makeRequest({ id: "other", botId: "someone else" }));

@@ -61,12 +61,6 @@ export type Snapshot = {
 export type Message = { id: string; author: "owner" | "bot" | "system"; text: string; at: string; delivery: "sent" | "queued" | "sending" | "failed" };
 export type Thread = { botId: string; messages: Message[] };
 
-export interface BotSource {
-  id: string;
-  bots(now: Date): Bot[];
-  thread(botId: string, limit: number): Message[];
-}
-
 export interface Executor {
   probe(target: Target): { state: "open" | "done"; revision: string };
   run(key: string, action: string, target: Target): { result: "done" | "failed" | "changed"; note: string | null };
