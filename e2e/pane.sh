@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Drives the real pane with keys and checks the screen, the store and the executor's journal.
-# usage: REX=/path/to/rex-wrapper REX_BOT_BIN=... REX_BOT_STATE_DIR=... REX_BOT_EXECUTOR=fake pane.sh
-# REX must reach a throwaway Rex 1.1 server that loads the plugin with the same three variables.
+# usage: REX=/path/to/rex-wrapper REX_BOT_BIN=/path/to/rex-bot-wrapper FAKE=... pane.sh
+# This approves merges, so REX must reach a throwaway Rex whose merge_tool is the skill's fake-merge-tool.
+# FAKE is the folder where that tool keeps its journal and its targets.
 set -uo pipefail
-[ "${REX_BOT_EXECUTOR:-}" = fake ] || {
-	echo "REX_BOT_EXECUTOR must be fake: this approves merges" >&2
-	exit 2
-}
-: "${REX:?}" "${REX_BOT_BIN:?}" "${REX_BOT_STATE_DIR:?}"
+: "${REX:?}" "${REX_BOT_BIN:?}" "${FAKE:?}"
 failed=0
 bot=$("$REX_BOT_BIN" snapshot | jq -r '.bots[2].id')
 run=$(date +%s)
@@ -16,11 +13,11 @@ open() { "$REX" block new -s e2e dev.rex-bot.inbox; }
 key() { "$REX" send-key -s e2e -b "$1" "$2"; }
 screen() { "$REX" capture -s e2e -b "$1"; }
 state() { "$REX_BOT_BIN" snapshot | jq -r --arg i "$1" '.requests[] | select(.id == $i) | .state'; }
-effects() { grep -c "\"key\":\"$1\",\"phase\":\"effect\"" "$REX_BOT_STATE_DIR/fake/journal.log" 2>/dev/null; }
+effects() { grep -c "\"phase\":\"effect\",\"target\":\"example/$1#" "$FAKE/journal.log" 2>/dev/null; }
 ask() {
 	jq -n --arg i "$1" --arg b "$bot" --arg k "${2:-review}" --argjson n "$RANDOM" '{id: $i, botId: $b, kind: $k, title: ("e2e " + $i),
     fields: [{label: "PR", value: "example/app"}], options: (if $k == "question" then ["A", "B"] else [] end), action: "merge",
-    target: {kind: "pull_request", repo: "example/app", number: $n, revision: "1111111aaaaaaa"}}' | "$REX_BOT_BIN" add - >/dev/null
+    target: {kind: "pull_request", repo: ("example/" + $i), number: $n, revision: "1111111aaaaaaa"}}' | "$REX_BOT_BIN" add - >/dev/null
 }
 check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else
 	echo "FAIL  $1: expected $2, got $3"
@@ -62,7 +59,7 @@ check "a rejected request has no effect" 0 "$(effects "$run-no")"
 ask "$run-moved"
 shows "$a" "e2e $run-moved"
 n=$("$REX_BOT_BIN" snapshot | jq -r --arg i "$run-moved" '.requests[] | select(.id == $i) | .target.number')
-echo '{"state":"open","revision":"2222222bbbbbbb"}' >"$REX_BOT_STATE_DIR/fake/targets/example_app#$n.json"
+echo '{"state":"OPEN","head":"2222222bbbbbbb"}' >"$FAKE/targets/example_$run-moved#$n.json"
 key "$a" y
 until_state "$run-moved" invalidated
 check "a target that moved is not touched" "invalidated 0" "$(state "$run-moved") $(effects "$run-moved")"

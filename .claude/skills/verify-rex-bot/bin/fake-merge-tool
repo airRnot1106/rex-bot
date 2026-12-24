@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# A merge_tool for made-up pull requests. It records each call and each merge in journal.log.
+set -euo pipefail
+root=$HOME/.local/state/rex-bot/fake
+target=$root/targets/${2//\//_}#$3.json
+mkdir -p "$root/targets"
+note() {
+	jq -nc --arg phase "$1" --arg target "$2#$3" --arg revision "${4:-}" \
+		'{at: (now | todate), phase: $phase, target: $target, revision: $revision}' >>"$root/journal.log"
+}
+now_at=$(jq -r .head "$target" 2>/dev/null || true)
+case $1 in
+probe) jq -c . "$target" 2>/dev/null || echo '{"errors":["no such pull request"]}' ;;
+merge)
+	note call "$2" "$3" "$4"
+	if [ -n "$now_at" ] && [ "$now_at" != "$4" ]; then
+		echo '{"merged":false,"refused":["PR changed after the approval"]}'
+		exit
+	fi
+	note effect "$2" "$3" "$4"
+	jq -nc --arg head "$4" '{state: "MERGED", head: $head}' >"$target"
+	echo '{"merged":true}'
+	;;
+esac

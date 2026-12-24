@@ -4,7 +4,7 @@ usage() {
 	cat <<'U'
 usage: control-rex-bot COMMAND
 
-  start                 build, start a throwaway Rex and a fake Hermes, open the pane
+  start [no-merge-tool] build, start a throwaway Rex and a fake Hermes, open the pane
   doctor                is the running instance worth driving? exits 1 when not
   key KEY...            press keys in the Bots pane, such as j, shift+j, y, enter
   select NAME           press j until the bot called NAME is open on the right
@@ -20,7 +20,7 @@ usage: control-rex-bot COMMAND
   proof NAME            save the pane, the store and the journal under the evidence folder
   bot ARGS...           run the rex-bot command against this instance
   rex ARGS...           run the rex command against this instance
-  e2e                   run rex-bot/e2e/pane.sh against this instance
+  e2e                   run e2e/pane.sh against this instance
   stop                  stop what start started and delete it, but keep the evidence
 U
 }
@@ -46,9 +46,9 @@ save() { printf 'world=%q\nevidence=%q\nstore_path=%q\nrex_bin=%q\n' "$world" "$
 # Every process of the instance gets this environment and nothing of the caller's Rex
 become() {
 	exec env -u REX_BLOCK -u REX_SESSION -u REX_CLIENT -u REX_BIN_DIR -u XDG_CONFIG_HOME -u XDG_STATE_HOME \
-		-u REX_BOT_BIN -u REX_BOT_STATE_DIR -u REX_BOT_HERMES_HOME -u REX_BOT_MERGE_TOOL -u OPENBOT_DB \
-		HOME="$world/home" REX_SERVER="unix://$world/rex.sock" REX_CONFIG="$repo/init.lua" \
-		REX_BOT_EXECUTOR=fake REX_BOT_HERMES_API="http://127.0.0.1:$(cat "$world/port" 2>/dev/null || echo 9)" "$@"
+		-u REX_BOT_BIN -u REX_BOT_STATE_DIR -u REX_BOT_HERMES_HOME -u REX_BOT_MERGE_TOOL -u REX_BOT_EXECUTOR -u REX_CONFIG \
+		HOME="$world/home" REX_SERVER="unix://$world/rex.sock" \
+		REX_BOT_HERMES_API="http://127.0.0.1:$(cat "$world/port" 2>/dev/null || echo 9)" "$@"
 }
 inside() { (become "$@"); }
 r() { inside "$rex_bin" --autostart=false "$@"; }
@@ -75,6 +75,19 @@ open_pane() {
 	r send-key -b "$(pane)" x
 }
 
+# The complete Rex configuration of the instance
+write_config() {
+	local merge_tool="merge_tool = \"$here/fake-merge-tool\""
+	[ "$1" != no-merge-tool ] || merge_tool=
+	cat >"$world/home/.config/rex/init.lua" <<-LUA
+		local lua = "$store_path/share/rex-bot/lua/"
+		package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
+		require("rex-bot").setup { bin = "$store_path/bin/rex-bot", $merge_tool }
+		rex.bind("ctrl+b>ctrl+a", "bots_open")
+	LUA
+	inside "$rex_bin" config check >"$world/config.log" 2>&1 || fail "the configuration has errors: $(grep '^error' "$world/config.log")"
+}
+
 start() {
 	if [ -r "$current" ]; then
 		load
@@ -88,8 +101,8 @@ start() {
 	world=$(mktemp -d /tmp/rex-bot-verify.XXXXXX)
 	evidence=$cache/$(date +%Y%m%d-%H%M%S)
 	mkdir -p "$evidence" "$world/home/.config/rex" "$world/home/.hermes"
-	ln -s "$store_path" "$world/home/.config/rex/result-rex-bot"
 	save
+	write_config "${1:-}"
 	local node
 	node=$(grep -o '/nix/store/[^" ]*/bin/node' "$store_path/bin/rex-bot" | head -1)
 	become nohup "$node" "$here/fake-hermes.mjs" "$world/home/.hermes" "$world/port" >"$world/hermes.log" 2>&1 &
@@ -137,13 +150,13 @@ doctor() {
 offer() {
 	jq -n --arg id "$1" --arg bot "${2:-hermes:beta}" '{id: $id, botId: $bot, kind: "review", action: "merge", title: ("Merge " + $id + "?"),
     fields: [{label: "change", value: "example 1 to 2"}],
-    target: {kind: "pull_request", repo: "example/app", number: ($id | explode | add), revision: "1111111aaaaaaa"}}' | b add -
+    target: {kind: "pull_request", repo: ("example/" + $id), number: ($id | explode | add), revision: "1111111aaaaaaa"}}' | b add -
 }
 moved() {
-	local number targets=$world/home/.local/state/rex-bot/fake/targets
-	number=$(b snapshot | jq -er --arg id "$1" '.requests[] | select(.id == $id) | .target.number') || fail "no card $1"
+	local target targets=$world/home/.local/state/rex-bot/fake/targets
+	target=$(b snapshot | jq -er --arg id "$1" '.requests[] | select(.id == $id) | .target | "\(.repo)#\(.number)"') || fail "no card $1"
 	mkdir -p "$targets"
-	echo '{"state":"open","revision":"2222222bbbbbbb"}' >"$targets/example_app#$number.json"
+	echo '{"state":"OPEN","head":"2222222bbbbbbb"}' >"$targets/${target//\//_}.json"
 }
 
 # The list puts bots with news first, so the same number of keys does not reach the same bot twice
@@ -214,7 +227,7 @@ stop() {
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
-start) start ;;
+start) start "$@" ;;
 doctor) load && doctor ;;
 key) load && for k in "$@"; do r send-key -b "$(pane)" "$k"; done ;;
 select) load && select_bot "$1" ;;
@@ -236,8 +249,8 @@ e2e)
 	chmod +x "$world/rex"
 	printf '#!/bin/sh\nexec "%s" bot "$@"\n' "$here/control-rex-bot" >"$world/bot"
 	chmod +x "$world/bot"
-	REX=$world/rex REX_BOT_BIN=$world/bot REX_BOT_STATE_DIR=$world/home/.local/state/rex-bot REX_BOT_EXECUTOR=fake \
-		bash "$repo/rex-bot/e2e/pane.sh" | tee "$evidence/e2e.txt"
+	REX=$world/rex REX_BOT_BIN=$world/bot FAKE=$world/home/.local/state/rex-bot/fake \
+		bash "$repo/e2e/pane.sh" | tee "$evidence/e2e.txt"
 	;;
 stop) load && stop ;;
 *)
