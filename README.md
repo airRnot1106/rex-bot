@@ -56,7 +56,7 @@ Pass these to `setup { ... }`.
 
 If a file is missing, a path is relative, or an option is misspelled, the configuration fails with a message starting with `rex-bot: setup:`. Run `rex config check` to see it. If a reload fails, Rex keeps the previous configuration.
 
-The activity terminal keeps the options it was started with, and it reverts to a plain shell when the Rex server restarts. After changing an option or restarting the server, close it and reopen the bots.
+The activity terminal comes back by itself when the Rex server restarts. It keeps the options it was started with, so after changing an option, close it and reopen the bots.
 
 ### The merge tool
 

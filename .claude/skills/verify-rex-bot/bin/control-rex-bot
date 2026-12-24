@@ -21,6 +21,7 @@ usage: control-rex-bot COMMAND
   bot ARGS...           run the rex-bot command against this instance
   rex ARGS...           run the rex command against this instance
   e2e                   run e2e/pane.sh against this instance
+  restart               stop the Rex server and start it again, as an update of Rex does
   stop                  stop what start started and delete it, but keep the evidence
 U
 }
@@ -88,6 +89,13 @@ write_config() {
 	inside "$rex_bin" config check >"$world/config.log" 2>&1 || fail "the configuration has errors: $(grep '^error' "$world/config.log")"
 }
 
+start_server() {
+	become nohup "$rex_bin" server run --listen "unix://$world/rex.sock" \
+		--state-dir "$world/state" >>"$world/server.log" 2>&1 &
+	echo $! >"$world/server.pid"
+	until_true 20 plugin_runs || fail "Rex did not load rex-bot: $(tail -5 "$world/server.log")"
+}
+
 start() {
 	if [ -r "$current" ]; then
 		load
@@ -108,10 +116,7 @@ start() {
 	become nohup "$node" "$here/fake-hermes.mjs" "$world/home/.hermes" "$world/port" >"$world/hermes.log" 2>&1 &
 	echo $! >"$world/hermes.pid"
 	until_true 10 test -s "$world/port" || fail "the fake Hermes did not start: $(cat "$world/hermes.log")"
-	become nohup "$rex_bin" server run --restore=false --listen "unix://$world/rex.sock" \
-		--state-dir "$world/state" >"$world/server.log" 2>&1 &
-	echo $! >"$world/server.pid"
-	until_true 20 plugin_runs || fail "Rex did not load rex-bot: $(tail -5 "$world/server.log")"
+	start_server
 	r new work -- sh -c 'sleep 100000' >/dev/null
 	open_pane
 	until_true 20 shows "Card Bot" || fail "the pane shows no bots"
@@ -213,12 +218,14 @@ proof() {
 	command ls "$evidence" | grep -F "$1." | sed "s|^|$evidence/|"
 }
 
+end_process() {
+	alive "$1" && kill "$(cat "$world/$1.pid")"
+	until_true 10 eval "! alive $1" || fail "$1 (pid $(cat "$world/$1.pid")) does not stop"
+}
+
 stop() {
-	local name
-	for name in server hermes; do
-		alive "$name" && kill "$(cat "$world/$name.pid")"
-		until_true 10 eval "! alive $name" || fail "$name (pid $(cat "$world/$name.pid")) does not stop"
-	done
+	end_process server
+	end_process hermes
 	case $world in /tmp/rex-bot-verify.*) rm -rf "$world" ;; esac
 	rm -f "$current"
 	echo "stopped. evidence: $evidence"
@@ -252,6 +259,7 @@ e2e)
 	REX=$world/rex REX_BOT_BIN=$world/bot FAKE=$world/home/.local/state/rex-bot/fake \
 		bash "$repo/e2e/pane.sh" | tee "$evidence/e2e.txt"
 	;;
+restart) load && end_process server && start_server ;;
 stop) load && stop ;;
 *)
 	usage

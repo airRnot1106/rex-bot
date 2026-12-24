@@ -194,6 +194,8 @@ function listen(): void {
 }
 
 async function activity(): Promise<never> {
+  // The resume rule in lua/rex-bot/init.lua finds the program by this name
+  process.title = "rex-bot activity";
   process.stdout.write(`\u001b[?25l\u001b[?1004h${CLEAR_ALL}`);
   listen();
   let live: Report[] = [];

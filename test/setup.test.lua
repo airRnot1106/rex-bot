@@ -9,6 +9,9 @@ rex = { -- luacheck: globals rex
   action = function(entry)
     declared.action = entry
   end,
+  set = function(name, value)
+    declared.set = { name = name, value = value }
+  end,
 }
 local setup = require("rex-bot").setup
 
@@ -51,6 +54,12 @@ check(
   declared.plugin.env.REX_BOT_BIN == BIN and declared.plugin.env.REX_BOT_MERGE_TOOL == TOOL
 )
 check("the action to open the bots is declared", declared.action.name == "bots_open")
+check(
+  "a restarted Rex server is told to run the activity program again",
+  declared.set.name == "resume.trust.rex-bot"
+    and declared.set.value.detect
+    and table.concat(declared.set.value.run, " ") == BIN .. " activity"
+)
 
 check("merge_tool can be left out", try { bin = BIN } == "accepted")
 check("the pane is then told that there is none", declared.plugin.env.REX_BOT_MERGE_TOOL == "")

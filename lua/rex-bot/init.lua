@@ -105,6 +105,13 @@ function M.setup(opts)
 
   rex.plugin { name = "rex-bot", module = "rex-bot.block", env = env }
 
+  -- A restart of the Rex server starts a shell in the activity terminal unless a rule names the program
+  rex.set("resume.trust.rex-bot", {
+    command = { "rex-bot activity" },
+    run = { opts.bin, "activity" },
+    detect = true,
+  })
+
   rex.action {
     name = "bots_open",
     title = "Bots: Open",

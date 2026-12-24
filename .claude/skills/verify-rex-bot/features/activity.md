@@ -11,6 +11,7 @@ Rex's activity view says which programs wait for the user. The Bots session carr
 - `activity-one` keeps a single activity terminal however often the bots are opened.
 - `activity-focus` sends focus on to the pane when the user focuses the activity terminal.
 - `activity-stale` keeps the records and names the trouble on its line when a source cannot be read.
+- `activity-restart` starts the program again in the same terminal after the Rex server restarts.
 
 ## How to get to it (user POV)
 
@@ -45,6 +46,7 @@ $C rex api call session.view "$(jq -nc --arg id "$($C rex ls --json | jq -r '.se
 It prints the block id of the `inbox` block in `$C rex block ls -s Bots --json`.
 
 - **After a kill.** Run `kill "$($C activity | jq -r '.records[0].owner.pid')"`, which needs at least one record. Never kill it by name, as the user's own Rex runs the same program. The terminal closes with it, and `$C open-bots` brings back one terminal and the records.
+- **After a restart of the server.** With a record on screen, run `$C restart`, then `waitfor '.records | length > 0'`. The records are those from before, and there is still one terminal. Run it a second time: the program has to come back from a terminal that was itself restored.
 - **A source it cannot read.** Deny the bots' schedule and wait half a minute:
 
 ```bash
@@ -61,5 +63,6 @@ chmod 644 "$jobs"
 
 - The records belong to the terminal. They are gone once it closes, so `$C activity` fails after `$C close-pane`.
 - `working` and `blocked` disappear when the program stops; `done` and `error` would stay, which is why the program clears every record as it ends.
+- After a restart the program runs as a job of a shell. If it is killed then, the terminal stays as a shell, and has to be closed before `$C open-bots` makes a new one.
 - A record holds no control character and at most 192 bytes of title, so a long bot name arrives cut.
 - The Rex app draws the records. This harness has no app, so only the records themselves can be checked here.
