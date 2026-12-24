@@ -248,7 +248,7 @@ local function draw_card(self, request, frame)
   draw_lines(frame, lines, 1)
   if not self.cache.card_fits then
     local _, last = frame:cut_bottom(1)
-    last:fill(" ")
+    last:fill(style {})
     last:print(1, 1, bad("続きが見えません。ペインを広げてください"))
   end
 end
