@@ -1,77 +1,53 @@
 ---
 name: verify-rex-bot
-description: Drives rex-bot, the Bots pane of Rex, in a throwaway Rex with made-up bots, and proves what it does with screens, stored state and an execution journal. Use after a change to lua/, src/, format.md or the package in flake.nix, and before saying that such a change works.
+description: Drives rex-bot, the Bots pane of Rex, in a throwaway Rex with made-up bots, and proves what it does with screens, stored state and an execution journal. Use after a change to lua/, src/, format.md, e2e/ or the package in flake.nix, and before saying that such a change works.
 ---
 
 # Verify rex-bot
 
-rex-bot is a block in the Rex terminal app: a list of bots on the left, the open bot's conversation or approval card on the right, driven with keys. `src/cli.ts` reads the bots from Hermes and keeps approvals and replies. `setup`, in `lua/rex-bot/init.lua`, declares the pane, which is `lua/rex-bot/block.lua`, and the action that opens it in a session of its own, with a one-line terminal under it that reports the bots to Rex's activity view.
-
-`nix flake check` covers the parts. This skill covers what a user sees and presses.
-
-All commands go through one script. Run it from the root of the repository:
+`nix flake check` covers the parts. This skill covers what a user sees and presses, in a Rex and a home folder made for the run. CI has no Rex, so this runs only here.
 
 ```bash
 C=.claude/skills/verify-rex-bot/bin/control-rex-bot
-$C help
+$C e2e              # every feature, about two minutes
+$C e2e replies      # one of them
+$C help             # every command
 ```
 
-## Launch
+| Feature | Script | What a user does |
+|---|---|---|
+| Open the bots | `open` | Ctrl+B, Ctrl+A |
+| Bot list | `bot-list` | `j`, `k` |
+| Reports | `reports` | Shift+J, Shift+K, Page Down, Page Up |
+| Replies | `replies` | `r`, Enter, Escape |
+| Approvals | `approvals`, `no-merge-tool` | `y`, `n`, and `r` for a question |
+| Activity | `activity` | looks at Rex's activity view |
+
+The checks in `e2e/FEATURE.sh` are the list of what each feature does. When a change adds or alters behaviour, add or alter its check there, and see it fail without the change.
+
+## Drive by hand
+
+For what has no check yet, or to find out why one fails:
 
 ```bash
-git add -N .        # Nix does not see files that git does not know
-$C start
+$C start            # or: $C start no-merge-tool
+$C offer try-1 && $C proof try-before && $C decide try-1 y && $C proof try-after
+$C select "Text Bot" && $C key r && $C type "why?" && $C key enter && $C wait "ANSWER-TO why?"
+$C stop             # also after a failed attempt
 ```
 
-It needs `rex` 1.1, `nix` and `jq` on `PATH`. It builds rex-bot, starts a separate Rex server and a fake Hermes with three bots (`Card Bot`, `Text Bot`, `Paused Bot`), and opens the pane. It is ready when it has printed six `ok` lines and `evidence: FOLDER`.
+The bots are `Card Bot` with a long report made of cards, `Text Bot` with a report in Markdown, and `Paused Bot`. When something surprises you, run `$C doctor`. The instance runs the build made at start, so stop and start it after an edit.
 
-The instance has its own home folder, `/tmp/rex-bot-verify.*`, and its own socket. Its `init.lua` is written at start and holds only `package.path`, `setup` with `bin` and `merge_tool`, and the binding of Ctrl+B, Ctrl+A. The user's Rex, configuration, bots, approvals and GitHub are out of its reach. One instance runs at a time, and `start` refuses a second one. The running code is the build made at start, so after an edit run `$C stop` and `$C start`.
+The pane is 80 columns wide and wraps long text, so wait for a short piece of it.
 
-## Doctor
+## Safety
 
-```bash
-$C doctor
-```
+Reach Rex only through `$C`. In the user's own `Bots` session, `y` merges a real pull request. Stop a process by a pid that `$C` gave you, never by name, as the user's Rex runs the same programs.
 
-Six checks, read only: the server is ours, the fake Hermes runs, the plugin runs, the build matches the current source, only the made-up bots are there, the pane shows them. The last one fails when the pane is closed or hangs. Run it before the first drive and after anything surprising. When it fails, stop and start.
+## Report
 
-## Drive
-
-Read [features/README.md](features/README.md), then the file of each feature your change touches.
-
-```bash
-$C select "Text Bot"
-$C key r && $C type "why?" && $C key enter
-$C wait "ANSWER-TO why?"
-$C screen
-```
-
-Always drive the pane of this script. Never send keys to the user's own `Bots` session: `y` there merges a real pull request.
-
-`$C start no-merge-tool` leaves `merge_tool` out, to see what a user without one gets.
-
-`$C e2e` runs `e2e/pane.sh`, twelve checks of approvals, on a freshly started instance.
-
-## Evidence
-
-```bash
-$C proof NAME
-```
-
-It writes `NAME.txt` (the screen), `NAME.html` and, with Chrome, `NAME.png` (its colours), `NAME.snapshot.json` (bots and approvals as stored), `NAME.sessions.txt`, and `NAME.journal.log` (what was executed) to `~/.cache/rex-bot-verify/DATE-TIME/`.
-
-A proof has:
-
-- the screen before and after the key, not the last screen alone
-- the effect beside the screen: the state in `snapshot.json`, and for a merge the `effect` line in `journal.log`
-- keys as the way in. `bot` and `offer` stand in for a bot, never for the user
-
-Two things are fake, and only these. Hermes is, since a real bot costs money and minutes. The merge tool is: `bin/fake-merge-tool` answers like a real one and writes to the journal instead of merging. So a proof here says nothing about the real merge tool or about a real bot's wording.
-
-## Cleanup
-
-```bash
-$C stop
-```
-
-It stops the two processes it started, by their pids, and deletes the instance. The evidence stays. Run it after a failed attempt too.
+- Show the screen before and after the key, with the stored state beside it, and for a merge the `effect` line of the journal. `proof` and `e2e` keep them in the evidence folder that `stop` prints.
+- `bot` and `offer` stand in for a bot, never for the user. Use keys for what the user does.
+- Hermes and the merge tool are fake. A pass says nothing about the real merge tool or a real bot's wording.
+- Say what was not reached. This harness has no Rex app, so it cannot show that Ctrl+B and Ctrl+A join into one binding, that the app switches to the session, or how it draws the activity view. The user can check these with one press.
+- After a change to colours or layout, look at `cards.png` of the `reports` run. Without the font HackGen Console NF its columns do not line up, so judge alignment by `cards.txt`.

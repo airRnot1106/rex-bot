@@ -7,7 +7,8 @@ usage: control-rex-bot COMMAND
   start [no-merge-tool] build, start a throwaway Rex and a fake Hermes, open the pane
   doctor                is the running instance worth driving? exits 1 when not
   key KEY...            press keys in the Bots pane, such as j, shift+j, y, enter
-  select NAME           press j until the bot called NAME is open on the right
+  decide ID y|n         wait for a card, press the key once the card takes it, print the card's new state
+  select NAME           press j until the bot called NAME is open on the right, no key when it is
   type TEXT             type text where the cursor is, such as in a reply
   screen                print the pane
   wait TEXT [SECONDS]   wait until the pane shows TEXT (15 s), else exit 1
@@ -17,10 +18,14 @@ usage: control-rex-bot COMMAND
   close-pane            close the Bots pane, so that open-bots has to make one
   open-bots             do what ctrl+b ctrl+a is bound to, and print what the app is told to show
   activity              print the status the activity terminal reports to Rex, as JSON
+  wait-activity FILTER [SECONDS]
+                        wait until a jq filter holds for what activity prints (20 s), else exit 1
   proof NAME            save the pane, the store and the journal under the evidence folder
   bot ARGS...           run the rex-bot command against this instance
   rex ARGS...           run the rex command against this instance
-  e2e                   run e2e/pane.sh against this instance
+  home                  print the home folder of the instance
+  pane                  print the block id of the pane
+  e2e [FEATURE...]      run e2e/FEATURE.sh, all of them by default, each on a fresh instance
   restart               stop the Rex server and start it again, as an update of Rex does
   stop                  stop what start started and delete it, but keep the evidence
 U
@@ -32,6 +37,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/rex-bot-verify
 current=$cache/current
 flavor=dev.rex-bot.inbox
 activity_label="Bots activity"
+features=(open bot-list reports replies approvals no-merge-tool activity)
 
 fail() {
 	echo "control-rex-bot: $*" >&2
@@ -103,11 +109,14 @@ start() {
 		stop >/dev/null
 	fi
 	mkdir -p "$cache"
-	rex_bin=$(command -v rex) || fail "rex is not on PATH"
+	local tool
+	for tool in rex nix jq; do command -v "$tool" >/dev/null || fail "$tool is not on PATH"; done
+	rex_bin=$(command -v rex)
+	known_to_git || fail "Nix does not see these files until you run git add -N: $(untracked)"
 	store_path=$(nix build "$repo#rex-bot" --no-link --print-out-paths) || fail "rex-bot does not build"
 	# Unix socket paths are limited to about 100 bytes, which the usual temp folder of macOS nearly fills
 	world=$(mktemp -d /tmp/rex-bot-verify.XXXXXX)
-	evidence=$cache/$(date +%Y%m%d-%H%M%S)
+	evidence=$cache/$(date +%Y%m%d-%H%M%S)${2:+-$2}
 	mkdir -p "$evidence" "$world/home/.config/rex" "$world/home/.hermes"
 	save
 	write_config "${1:-}"
@@ -124,6 +133,8 @@ start() {
 	echo "evidence: $evidence"
 }
 
+untracked() { git -C "$repo" ls-files --others --exclude-standard -- flake.nix package.json format.md lua src; }
+known_to_git() { [ -z "$(untracked)" ]; }
 plugin_runs() { r server status 2>/dev/null | grep -q '^plugin: rex-bot: running'; }
 
 doctor() {
@@ -147,6 +158,7 @@ doctor() {
 	try "the fake Hermes runs" alive hermes
 	try "the plugin runs" plugin_runs
 	try "the instance runs the current source (else stop and start)" fresh
+	try "Nix sees every source file (else git add -N)" known_to_git
 	try "only the made-up bots are there" three_bots
 	try "the pane shows them" shows "Card Bot"
 	return "$bad"
@@ -162,6 +174,26 @@ moved() {
 	target=$(b snapshot | jq -er --arg id "$1" '.requests[] | select(.id == $id) | .target | "\(.repo)#\(.number)"') || fail "no card $1"
 	mkdir -p "$targets"
 	echo '{"state":"OPEN","head":"2222222bbbbbbb"}' >"$targets/${target//\//_}.json"
+}
+
+press() {
+	local k
+	for k in "$@"; do
+		case $k in [A-Z]) fail "Rex sends $k as a plain letter. Write: shift+$(tr '[:upper:]' '[:lower:]' <<<"$k")" ;; esac
+	done
+	for k in "$@"; do r send-key -b "$(pane)" "$k"; done
+}
+card() { b snapshot | jq -er --arg id "$1" ".requests[] | select(.id == \$id) | .$2"; }
+settled() { [ "$(card "$1" state)" != pending ]; }
+decide() {
+	local title
+	case ${2:-} in y | n) ;; *) fail "usage: decide ID y|n" ;; esac
+	title=$(card "$1" title) || fail "no card $1"
+	until_true 15 shows "$title" || fail "the pane does not show: $title"
+	sleep 1 # A card takes keys 0.8 seconds after it appears
+	press "$2"
+	until_true 10 settled "$1" || fail "$1 still waits: $(screen | tail -1)"
+	card "$1" state
 }
 
 # The list puts bots with news first, so the same number of keys does not reach the same bot twice
@@ -199,6 +231,8 @@ activity() {
 	fail "no activity terminal. Run: control-rex-bot open-bots"
 }
 
+holds() { (activity) 2>/dev/null | jq -e "$1" >/dev/null 2>&1; }
+
 proof() {
 	local to=$evidence/$1 records
 	screen >"$to.txt"
@@ -231,12 +265,37 @@ stop() {
 	echo "stopped. evidence: $evidence"
 }
 
+e2e() {
+	local feature variant bad=()
+	if [ -r "$current" ]; then
+		load
+		alive server && fail "an instance is running. Run: control-rex-bot stop"
+	fi
+	[ $# -gt 0 ] || set -- "${features[@]}"
+	for feature in "$@"; do
+		case " ${features[*]} " in *" $feature "*) ;; *) fail "no feature $feature. There are: ${features[*]}" ;; esac
+	done
+	trap '[ ! -r "$current" ] || { load && stop; }' EXIT
+	for feature in "$@"; do
+		echo "== $feature"
+		variant=
+		[ "$feature" != no-merge-tool ] || variant=no-merge-tool
+		(start "$variant" "$feature") >/dev/null || fail "$feature did not start"
+		load
+		bash "$repo/e2e/$feature.sh" 2>&1 | tee "$evidence/e2e.txt" || bad+=("$feature")
+		stop
+	done
+	[ ${#bad[@]} = 0 ] || fail "failed: ${bad[*]}"
+	echo "all passed: $*"
+}
+
 command=${1:-}
 [ $# -gt 0 ] && shift
 case $command in
 start) start "$@" ;;
 doctor) load && doctor ;;
-key) load && for k in "$@"; do r send-key -b "$(pane)" "$k"; done ;;
+key) load && press "$@" ;;
+decide) load && decide "$@" ;;
 select) load && select_bot "$1" ;;
 close-pane) load && r block close "$(pane)" ;;
 type) load && r send -b "$(pane)" "$1" ;;
@@ -247,18 +306,13 @@ offer) load && offer "$@" ;;
 moved) load && moved "$1" ;;
 open-bots) load && open_bots ;;
 activity) load && activity ;;
+wait-activity) load && { until_true "${2:-20}" holds "$1" || { activity; fail "the activity never matched: $1"; }; } ;;
+home) load && echo "$world/home" ;;
+pane) load && pane ;;
 proof) load && proof "$1" ;;
 bot) load && b "$@" ;;
 rex) load && r "$@" ;;
-e2e)
-	load
-	printf '#!/bin/sh\nexec "%s" rex "$@"\n' "$here/control-rex-bot" >"$world/rex"
-	chmod +x "$world/rex"
-	printf '#!/bin/sh\nexec "%s" bot "$@"\n' "$here/control-rex-bot" >"$world/bot"
-	chmod +x "$world/bot"
-	REX=$world/rex REX_BOT_BIN=$world/bot FAKE=$world/home/.local/state/rex-bot/fake \
-		bash "$repo/e2e/pane.sh" | tee "$evidence/e2e.txt"
-	;;
+e2e) e2e "$@" ;;
 restart) load && end_process server && start_server ;;
 stop) load && stop ;;
 *)
