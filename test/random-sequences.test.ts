@@ -1,6 +1,3 @@
-// Evidence 3: seeded sequences of commands, crashes included, checked against the audit log
-// rather than against the function that writes it.
-
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -64,12 +61,11 @@ function play(space: Harness, random: Random, steps: number): Step[] {
     }
     if (choice < 8) {
       const point = random.pick(CRASH_POINTS);
-      note(`work, killed at ${point}`, space.raw(["work"], { BOT_PAGE_CRASH_AT: point }));
+      note(`work, killed at ${point}`, space.raw(["work"], { REX_BOT_CRASH_AT: point }));
       continue;
     }
     note("work", space.raw(["work"]));
   }
-  // Drain whatever the sequence left behind.
   note("work", space.raw(["work"]));
   note("work", space.raw(["work"]));
   return log;

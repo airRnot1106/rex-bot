@@ -1,5 +1,3 @@
-// The live OpenBot database, when this machine has one. Tests that need it skip elsewhere.
-
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";

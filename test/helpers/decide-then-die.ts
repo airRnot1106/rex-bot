@@ -1,5 +1,5 @@
 // Approves a request and dies the instant the commit returns, which is the one boundary
-// BOT_PAGE_CRASH_AT cannot reach. Run as `node decide-then-die.ts STATE_DIR ID`.
+// REX_BOT_CRASH_AT cannot reach. Run as `node decide-then-die.ts STATE_DIR ID`.
 // The test runner loads every file under test/, so the work only starts once both arguments are there.
 
 import { Store } from "../../src/store.ts";

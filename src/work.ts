@@ -1,6 +1,3 @@
-// Claims approved requests one at a time, executes them, and cleans up after a dead owner.
-// An interrupted request is never re-run on its own: the owner gets a fresh request to decide.
-
 import { crashIfAsked } from "./crash.ts";
 import { self } from "./liveness.ts";
 import type { Store } from "./store.ts";
@@ -11,10 +8,6 @@ export type WorkReport = {
   executed: { id: string; result: string; state: RequestState }[];
 };
 
-/**
- * The id of the request that replaces an invalidated one. It counts up rather than naming the
- * revision, as a request can be replaced at the same revision more than once.
- */
 export function replacementId(id: string): string {
   const [, base = id, count = "1"] = /^(.*)~(\d+)$/s.exec(id) ?? [];
   return `${base}~${Number(count) + 1}`;

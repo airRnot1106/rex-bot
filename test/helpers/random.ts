@@ -1,5 +1,3 @@
-// A small seeded generator, so a failing sequence can be replayed from its seed alone.
-
 export type Random = {
   next: () => number;
   below: (limit: number) => number;

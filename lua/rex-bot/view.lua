@@ -1,4 +1,3 @@
--- What the pane shows for a snapshot. Pure, so it runs outside Rex too.
 local M = {}
 
 M.WAITING = { pending = true }
@@ -20,8 +19,6 @@ function M.state_label(request)
   return STATE_LABEL[request.state] or request.state
 end
 
--- The request a bot shows: the oldest one that waits for the owner, else the
--- oldest one that has not settled.
 function M.request_of(snapshot, bot_id)
   local waiting, unsettled
   for _, r in ipairs(snapshot.requests) do
@@ -50,7 +47,6 @@ local function status(row)
   return "待機"
 end
 
--- The bots, the ones that need the owner first, and otherwise in the order given.
 function M.rows(snapshot)
   local rows = {}
   for i, bot in ipairs(snapshot.bots) do
@@ -72,7 +68,6 @@ function M.index_of(rows, bot_id)
   return 1
 end
 
--- Requests that wait now and did not in the snapshot before, oldest first.
 function M.arrived(before, now)
   local known, new = {}, {}
   for _, r in ipairs(before and before.requests or {}) do

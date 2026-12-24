@@ -1,7 +1,3 @@
-// The inbox store. Every state change goes through `transition`, which enforces the
-// transition table and compare-and-sets the old state inside one SQLite transaction.
-// The request id is the idempotency key, so a repeated command is a no-op.
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,10 +7,11 @@ import { type InboxRequest, type Message, type RequestState, type Target, transi
 const BUSY_TIMEOUT_MS = 5000;
 const SCHEMA_VERSION = 1;
 
-/** States that always reach the pane, however old. */
 export const ACTIVE_STATES: readonly RequestState[] = ["pending", "approved", "executing", "unknown", "failed"];
 
 const SETTLED_LIMIT = 10;
+
+const SENDING_LIMIT_MS = 60 * 60 * 1000;
 
 export type AuditRow = {
   seq: number;
@@ -101,6 +98,10 @@ create table if not exists replies (
 create index if not exists replies_bot on replies(bot_id, at, id);
 `;
 
+function stuckDeliveryCutoff(now: Date): string {
+  return new Date(now.getTime() - SENDING_LIMIT_MS).toISOString();
+}
+
 function toRequest(row: Row): InboxRequest {
   return {
     id: row.id,
@@ -135,7 +136,6 @@ export class Store {
     this.#db = new DatabaseSync(join(dir, "inbox.db"), { timeout: BUSY_TIMEOUT_MS });
     this.#db.exec("pragma synchronous = full");
     this.#db.exec(`pragma busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    // Setting up the schema is a write, and every command would otherwise queue behind it.
     if (this.#pragma("journal_mode") !== "wal") this.#db.exec("pragma journal_mode = wal");
     if (this.#pragma("user_version") !== SCHEMA_VERSION) {
       this.#db.exec("begin immediate");
@@ -181,7 +181,6 @@ export class Store {
     return rows.map(toRequest);
   }
 
-  /** What the pane shows: everything still live, plus a tail of settled requests. */
   forSnapshot(): InboxRequest[] {
     const marks = ACTIVE_STATES.map(() => "?").join(", ");
     const rows = this.#db
@@ -198,7 +197,6 @@ export class Store {
     return rows.map(toRequest);
   }
 
-  /** The oldest approved request, read outside the claim so the claim itself has to compare-and-set. */
   nextApproved(): string | null {
     const row = this.#db
       .prepare("select id from requests where state = 'approved' order by created_at, id limit 1")
@@ -206,7 +204,6 @@ export class Store {
     return row === undefined ? null : row.id;
   }
 
-  /** Executing requests whose owner process is gone. */
   abandoned(): InboxRequest[] {
     const rows = this.#db.prepare("select * from requests where state = 'executing'").all() as Row[];
     return rows.filter((row) => {
@@ -215,7 +212,6 @@ export class Store {
     }).map(toRequest);
   }
 
-  /** Inserts a request. False when that id is already stored, which makes `add` a no-op. */
   insert(request: InboxRequest): boolean {
     this.#db.exec("begin immediate");
     try {
@@ -263,12 +259,6 @@ export class Store {
       .run(requestId, from, to, actor, at);
   }
 
-  /**
-   * The one way a request changes state. `expected` is the state the caller saw: the update
-   * only lands while the row still holds it, so two processes cannot both move the same request.
-   * `alsoInsert` lands in the same transaction, which is how an invalidation and its replacement
-   * become one atomic step.
-   */
   transition(args: {
     id: string;
     expected: RequestState;
@@ -361,6 +351,56 @@ export class Store {
       .prepare("insert or ignore into replies (id, bot_id, text, at, delivery) values (?, ?, ?, ?, 'queued')")
       .run(id, botId, text, at);
     return { id, author: "owner", text, at, delivery: "queued" };
+  }
+
+  claimReply(botId: string, now: Date): { id: string; text: string } | null {
+    this.#db.exec("begin immediate");
+    try {
+      const { busy } = this.#db
+        .prepare("select count(*) as busy from replies where bot_id = ? and delivery = 'sending' and at > ?")
+        .get(botId, stuckDeliveryCutoff(now)) as { busy: number };
+      const next = this.#db
+        .prepare("select id, text from replies where bot_id = ? and delivery = 'queued' order by at, id limit 1")
+        .get(botId) as { id: string; text: string } | undefined;
+      const claimed = busy === 0 && next !== undefined ? next : null;
+      if (claimed !== null) {
+        this.#db.prepare("update replies set delivery = 'sending', at = ? where id = ?").run(now.toISOString(), claimed.id);
+      }
+      this.#db.exec("commit");
+      return claimed;
+    } catch (error) {
+      this.#db.exec("rollback");
+      throw error;
+    }
+  }
+
+  settleReply(id: string, delivery: "sent" | "failed"): void {
+    this.#db.prepare("update replies set delivery = ? where id = ?").run(delivery, id);
+  }
+
+  waitingBots(): string[] {
+    const rows = this.#db.prepare("select distinct bot_id from replies where delivery = 'queued'").all();
+    return (rows as { bot_id: string }[]).map((row) => row.bot_id);
+  }
+
+  sendingBots(now: Date): string[] {
+    const rows = this.#db
+      .prepare("select distinct bot_id from replies where delivery = 'sending' and at > ?")
+      .all(stuckDeliveryCutoff(now));
+    return (rows as { bot_id: string }[]).map((row) => row.bot_id);
+  }
+
+  offer(botId: string, requests: InboxRequest[], at: string): { added: string[]; withdrawn: string[] } {
+    const ids = new Set(requests.map((request) => request.id));
+    const added = requests.filter((request) => this.insert(request)).map((request) => request.id);
+    const withdrawn = this.inState("pending")
+      .filter((request) => request.botId === botId && !ids.has(request.id))
+      .filter(({ id }) => {
+        const patch = { note: "対象から外れました" };
+        return this.transition({ id, expected: "pending", to: "invalidated", actor: "offer", at, patch }).ok;
+      })
+      .map((request) => request.id);
+    return { added, withdrawn };
   }
 
   replies(botId: string): Message[] {

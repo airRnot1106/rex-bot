@@ -17,7 +17,7 @@ const BOT: FixtureBot = {
   ],
 };
 
-describe("the bot-page CLI", () => {
+describe("the rex-bot CLI", () => {
   it("reports the source it read and the requests it holds", () => {
     const space = harness([BOT]);
     space.add(makeRequest({ id: "r1" }));
@@ -166,4 +166,13 @@ describe("the bot-page CLI", () => {
     assert.equal(run.status, 1);
     assert.match(String(run.json["error"]), /unknown command: nonsense/);
   });
+});
+
+it("fails an approved merge when the merge tool is missing, and never says that it is done", () => {
+  const space = harness([BOT]);
+  space.add(makeRequest({ id: "r1" }));
+  space.cli("decide", "r1", "approve");
+  space.raw(["work"], { REX_BOT_EXECUTOR: "", REX_BOT_MERGE_TOOL: "/nowhere/tool" });
+  const { requests } = space.cli("snapshot") as unknown as Snapshot;
+  assert.notEqual(requests.find((request) => request.id === "r1")?.state ?? "gone", "done");
 });

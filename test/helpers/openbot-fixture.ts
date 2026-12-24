@@ -1,6 +1,3 @@
-// A synthetic OpenBot database. It holds the columns the source reads, with the same names
-// and types as the real projections, so a test never touches the live database.
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,7 +16,6 @@ export type FixtureRoutine = {
   active?: boolean;
   nextRunAt?: string | null;
   successAt?: string | null;
-  /** Where the last success is recorded. "events" stands for a pruned runs table. */
   successVia?: "runs" | "events";
   running?: boolean;
 };

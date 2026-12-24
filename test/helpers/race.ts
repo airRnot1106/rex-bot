@@ -1,6 +1,3 @@
-// The one scenario both the concurrency check and the mutation check run: many processes
-// decide the same request, then all of them try to do the work.
-
 import type { Harness } from "./harness.ts";
 import { type AuditProblem, auditProblems } from "./invariants.ts";
 import { parallelDecideAndWork } from "./parallel.ts";
@@ -27,7 +24,6 @@ export async function race(space: Harness, cli: string, id: string, racers = RAC
   };
 }
 
-/** What the outcome has to look like. The list it returns is empty while the store holds. */
 export function violations(outcome: RaceOutcome): string[] {
   const found: string[] = [];
   if (outcome.effects !== 1) found.push(`${outcome.effects} effects, expected 1`);

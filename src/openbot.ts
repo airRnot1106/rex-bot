@@ -1,13 +1,8 @@
-// A read-only view of OpenBot's projection tables. The database is live and in WAL mode,
-// so we open it read-only and never immutable: immutable would hide everything still in the WAL.
-
 import { DatabaseSync } from "node:sqlite";
 import type { Bot, BotSource, Message } from "./types.ts";
 
 const OVERDUE_MS = 5 * 60 * 1000;
 
-/** Item types OpenBot shows as chat. Left out are bookkeeping, progress notes
- * and the instructions a routine starts with, which would push the reports off the screen. */
 const CHAT_ITEM_TYPES = ["", "agentMessage", "question_prompt", "agent-exchange"];
 
 const BOT_AUTHORS = ["assistant", "agent"];
@@ -64,7 +59,6 @@ export class OpenBotSource implements BotSource {
        join projection_routine_triggers t on t.routine_id = r.routine_id
        where r.active = 1 group by r.agent_id`,
     );
-    // Runs get pruned, so the event log is the longer memory of the two. Take whichever is newer.
     const lastFromRuns = this.#byAgent(
       `select agent_id, max(updated_at) as value from projection_routine_runs
        where status = 'succeeded' group by agent_id`,
@@ -142,11 +136,9 @@ export class OpenBotSource implements BotSource {
     return out;
   }
 
-  /** Bot messages past the later of OpenBot's own read mark and the pane's `seen`. */
   #unread(agent: AgentRow): number {
     if (agent.thread_id === null) return 0;
     let cutoff = BEGINNING;
-    // A thread can hold a read mark per member. OpenBot's own threads have one, the owner's.
     const read = this.#db
       .prepare(
         `select m.created_at as at, m.ordinal as ordinal
@@ -159,7 +151,6 @@ export class OpenBotSource implements BotSource {
       .get(agent.thread_id) as Cutoff | undefined;
     if (read !== undefined) cutoff = later(cutoff, read);
     const seen = this.#seenAt(agent.agent_id);
-    // `seen` means every message visible at that moment was read, whatever its ordinal.
     if (seen !== null) cutoff = later(cutoff, { at: seen, ordinal: Number.MAX_SAFE_INTEGER });
 
     const row = this.#db

@@ -1,10 +1,3 @@
-// A stand-in for a real backend. Targets are files holding a state and a revision, and every
-// call lands in an append-only journal. Nothing here reaches the network.
-//
-// The journal records the effect before the target changes, so a crash in between leaves a
-// recorded effect that never landed. That is deliberate: one effect per request id at most,
-// and `work` closes the gap by probing the target when an owner dies.
-
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crashIfAsked } from "./crash.ts";

@@ -9,7 +9,7 @@ import type { InboxRequest } from "../src/types.ts";
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 
 function inbox() {
-  const env = { ...process.env, BOT_PAGE_STATE_DIR: mkdtempSync(join(tmpdir(), "reask-")), OPENBOT_DB: "/nonexistent" };
+  const env = { ...process.env, REX_BOT_STATE_DIR: mkdtempSync(join(tmpdir(), "reask-")), OPENBOT_DB: "/nonexistent", REX_BOT_HERMES_HOME: "/nonexistent", REX_BOT_EXECUTOR: "fake" };
   const run = (args: string[], extra: Record<string, string> = {}, input = "") =>
     spawnSync(process.execPath, [CLI, ...args], { env: { ...env, ...extra }, input, encoding: "utf8" });
   const requests = (): InboxRequest[] =>
@@ -33,7 +33,7 @@ test("a request interrupted again and again keeps asking the owner", () => {
     const pending = requests().filter((r) => r.state === "pending");
     assert.equal(pending.length, 1, `round ${round}`);
     run(["decide", pending[0]!.id, "approve"]);
-    run(["work"], { BOT_PAGE_CRASH_AT: "after-claim" });
+    run(["work"], { REX_BOT_CRASH_AT: "after-claim" });
     run(["work"]);
   }
   assert.equal(requests().filter((r) => r.state === "pending").length, 1);

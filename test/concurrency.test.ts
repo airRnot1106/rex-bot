@@ -1,5 +1,3 @@
-// Evidence 2: twenty processes decide the same request and then all try to do the work.
-
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CLI } from "./helpers/cli.ts";

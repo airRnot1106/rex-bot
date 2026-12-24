@@ -1,6 +1,3 @@
-// A whole bot-page world in a temp directory: a synthetic OpenBot database, an empty state
-// directory, and the CLI pointed at both.
-
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after } from "node:test";
@@ -26,7 +23,7 @@ export function harness(bots: FixtureBot[] = []): Harness {
   const space = workspace();
   after(space.cleanup);
   const dbPath = writeOpenBotDb(space.openbotDir, bots);
-  const env = { BOT_PAGE_STATE_DIR: space.stateDir, OPENBOT_DB: dbPath };
+  const env = { REX_BOT_STATE_DIR: space.stateDir, OPENBOT_DB: dbPath, REX_BOT_HERMES_HOME: join(space.root, "hermes"), REX_BOT_EXECUTOR: "fake" };
   const raw = (args: string[], extraEnv: Record<string, string> = {}, cli = CLI) =>
     runCli(args, { ...env, ...extraEnv }, cli);
   return {

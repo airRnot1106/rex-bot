@@ -7,13 +7,11 @@ import { hostname } from "node:os";
 
 export type Owner = { pid: number; start: string; host: string };
 
-/** Stands in for a start time this machine will not tell us. */
 export const UNKNOWN_START = "unknown";
 
 // A sandbox has no ps on PATH, and may refuse the one macOS keeps in /bin.
 const PS = existsSync("/bin/ps") ? "/bin/ps" : "ps";
 
-/** The start time of a running process. Null when no such process exists, or when ps is barred. */
 export function startTime(pid: number): string | null {
   if (process.platform === "linux") {
     try {
@@ -38,7 +36,6 @@ export function startTime(pid: number): string | null {
   }
 }
 
-// Asked once: a machine that cannot read our own start time cannot read anyone's.
 const SELF_START = startTime(process.pid);
 
 function running(pid: number): boolean {
@@ -54,13 +51,8 @@ export function self(): Owner {
   return { pid: process.pid, start: SELF_START ?? UNKNOWN_START, host: hostname() };
 }
 
-/**
- * True while the owner process is still the one that claimed the request. Where start times are
- * out of reach the answer falls back to whether the pid is taken at all, which a reused pid can
- * fool: the claim's compare-and-set is what keeps that from turning into a second run.
- */
 export function alive(owner: Owner): boolean {
-  if (owner.host !== hostname()) return true; // another machine, so we cannot tell: leave it alone
+  if (owner.host !== hostname()) return true;
   if (SELF_START === null || owner.start === UNKNOWN_START) return running(owner.pid);
   const start = startTime(owner.pid);
   return start === null ? running(owner.pid) : start === owner.start;

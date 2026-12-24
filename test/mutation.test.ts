@@ -1,12 +1,3 @@
-// Evidence 4: take the compare-and-set out of the claim and watch the guarantees go with it.
-// The mutation lands in a copy of src, so the real source is never edited.
-//
-// Two processes reaching the claim within the same few microseconds is a matter of timing, so
-// the assertion here is a two-connection race that is arranged, not hoped for: both connections
-// look for work before either claims it, which is exactly what the compare-and-set is for.
-// The twenty-process run is reported alongside it, because how much it overlaps is the machine's
-// business, not the store's.
-
 import assert from "node:assert/strict";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +13,6 @@ import { makeRequest } from "./helpers/request.ts";
 
 const AT = "2026-12-24T00:00:00.000Z";
 const GUARD = "where id = ? and state = ?";
-// Keeps the bound parameter, drops the comparison, so only the compare-and-set is gone.
 const WITHOUT_GUARD = "where id = ? and (? is not null)";
 
 type StoreLike = {
@@ -34,7 +24,6 @@ type StoreLike = {
 
 type StoreModule = { Store: new (dir: string) => StoreLike };
 
-/** A copy of src with the claim's compare-and-set taken out. */
 function mutate(): { cli: string; store: string } {
   const space = workspace();
   const src = join(space.root, "src");
@@ -48,7 +37,6 @@ function mutate(): { cli: string; store: string } {
 
 type ClaimRace = { first: boolean; second: boolean; claims: number; problems: number };
 
-/** Both connections see the same approved request, then both try to take it. */
 function claimTwice(module: StoreModule, dir: string): ClaimRace {
   const one = new module.Store(dir);
   const two = new module.Store(dir);

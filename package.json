@@ -1,10 +1,10 @@
 {
-  "name": "bot-page",
+  "name": "rex-bot",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
-    "bot-page": "./src/cli.ts"
+    "rex-bot": "./src/cli.ts"
   },
   "scripts": {
     "test": "node --test"

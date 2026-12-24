@@ -1,5 +1,3 @@
-// Runs the CLI the way the pane does: a fresh process per command, one JSON document back.
-
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +16,7 @@ export type Run = {
 };
 
 export function workspace(): { root: string; stateDir: string; openbotDir: string; cleanup: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "bot-page-test-"));
+  const root = mkdtempSync(join(tmpdir(), "rex-bot-test-"));
   return {
     root,
     stateDir: join(root, "state"),
@@ -30,7 +28,7 @@ export function workspace(): { root: string; stateDir: string; openbotDir: strin
 export function runCli(args: string[], env: Record<string, string>, cli = CLI): Run {
   const result = spawnSync(process.execPath, [cli, ...args], {
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, REX_BOT_HERMES_HOME: "/nonexistent", REX_BOT_EXECUTOR: "fake", ...env },
   });
   let json: Record<string, unknown> = {};
   try {
@@ -47,8 +45,7 @@ export function runCli(args: string[], env: Record<string, string>, cli = CLI): 
   };
 }
 
-/** The CLI run, with a readable message when it failed. */
 export function expectOk(run: Run): Record<string, unknown> {
-  if (run.status !== 0) throw new Error(`bot-page failed (${run.status}): ${run.stdout}${run.stderr}`);
+  if (run.status !== 0) throw new Error(`rex-bot failed (${run.status}): ${run.stdout}${run.stderr}`);
   return run.json;
 }

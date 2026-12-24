@@ -1,6 +1,3 @@
-// Checks the audit log rather than the function that writes it, so a transition that slipped
-// past the guard still shows up here.
-
 import type { AuditRow, Store } from "../../src/store.ts";
 import { transitions } from "../../src/types.ts";
 

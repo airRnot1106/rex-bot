@@ -1,7 +1,3 @@
-// Evidence 5: the snapshot has to agree with sqlite3 asking the live database the same
-// questions a different way. Message bodies never leave this file: only counts and names
-// are compared, and only match or mismatch is printed.
-
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
@@ -57,7 +53,7 @@ function takeSnapshot(): Snapshot {
   const space = workspace();
   try {
     return expectOk(
-      runCli(["snapshot"], { BOT_PAGE_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB }),
+      runCli(["snapshot"], { REX_BOT_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB }),
     ) as unknown as Snapshot;
   } finally {
     space.cleanup();
@@ -91,7 +87,6 @@ describe("the live OpenBot database", { skip: skipWithoutRealDb() }, () => {
   it("answers the snapshot the same way sqlite3 does", (t) => {
     let found: string[] = [];
     let counts = "";
-    // The database is live, so a write between the two readings can look like a mismatch.
     for (let attempt = 0; attempt < 3; attempt++) {
       const independent = askSqlite3();
       const snapshot = takeSnapshot();
@@ -110,7 +105,7 @@ describe("the live OpenBot database", { skip: skipWithoutRealDb() }, () => {
     const space = workspace();
     try {
       const thread = expectOk(
-        runCli(["thread", bot.id], { BOT_PAGE_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB }),
+        runCli(["thread", bot.id], { REX_BOT_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB }),
       ) as unknown as { messages: { text: string; at: string }[] };
       const sorted = thread.messages.every(
         (message, index) => index === 0 || (thread.messages[index - 1]?.at ?? "") <= message.at,

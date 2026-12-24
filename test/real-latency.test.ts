@@ -1,7 +1,3 @@
-// Evidence 6: how long a snapshot of the live database takes, and which part of it that is.
-// Three series are timed so the answer is attributed, not guessed: the whole command, the
-// queries alone, and an empty Node process.
-
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
@@ -34,7 +30,7 @@ function time(runs: number, once: () => void): number[] {
 describe("snapshot latency on the live database", { skip: skipWithoutRealDb() }, () => {
   it("spends most of its time starting Node, not querying", (t) => {
     const space = workspace();
-    const env = { ...process.env, BOT_PAGE_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB };
+    const env = { ...process.env, REX_BOT_STATE_DIR: space.stateDir, OPENBOT_DB: REAL_DB, REX_BOT_HERMES_HOME: "/nonexistent" };
     try {
       const whole = time(RUNS, () => {
         const run = spawnSync(process.execPath, [CLI, "snapshot"], { encoding: "utf8", env });

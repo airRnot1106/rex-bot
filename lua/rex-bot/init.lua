@@ -1,35 +1,31 @@
--- The Rex block: every bot in one pane, with its conversation or what it asks the owner.
--- Loaded as a block plugin: rex.plugin{ name = "bot-page", module = "bot-page" }
-local view = require("bot-page.view")
-local markdown = require("bot-page.markdown")
+local view = require("rex-bot.view")
+local ui = require("rex-bot.ui")
 
-local BIN = os.getenv("BOT_PAGE_BIN") or os.getenv("HOME") .. "/.config/rex/result-bot-page/bin/bot-page"
+local BIN = os.getenv("REX_BOT_BIN") or os.getenv("HOME") .. "/.config/rex/result-rex-bot/bin/rex-bot"
 local POLL_SECONDS = 1
--- Times pass without a file changing, such as when a run becomes overdue
 local REREAD_SECONDS = 30
 local STALE_SECONDS = 15
--- A card that has just appeared takes no decision, as the key was meant for what was there before
-local GUARD_SECONDS = 0.8
+local CLI_TIMEOUT_SECONDS, MERGE_TIMEOUT_SECONDS = 20, 180
+local NEW_CARD_DELAY_SECONDS = 0.8
 local TWO_COLUMNS = 72
 
 local style = rex.tui.style
 local bold, dim = style { bold = true }, style { dim = true }
 local alert, good, bad = style { bold = true, fg = "yellow" }, style { fg = "green" }, style { fg = "red" }
-local chosen = style { reverse = true }
+local chosen = style { bold = true, fg = ui.colors.text, bg = ui.colors.overlay }
 local SPINNER = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
 local function now()
   return rex.time.monotonic()
 end
 
--- Runs the CLI. Returns what it prints, or nil and why it failed.
 local function cli(...)
-  local r, err = rex.exec({ BIN, ... }, { timeout = 20 })
+  local r, err = rex.exec({ BIN, ... }, { timeout = ... == "work" and MERGE_TIMEOUT_SECONDS or CLI_TIMEOUT_SECONDS })
   if r == nil then return nil, tostring(err) end
   local ok, out = pcall(rex.json.decode, r.stdout)
   if ok and type(out) == "table" and out.error then return nil, out.error end
   if not r.ok then return nil, r.stderr end
-  if not ok then return nil, "bot-page printed something that is not JSON" end
+  if not ok then return nil, "rex-bot printed something that is not JSON" end
   return out
 end
 
@@ -39,7 +35,6 @@ local function current(self)
   return rows[view.index_of(rows, self.state.bot)]
 end
 
--- Selects a bot, and notes when the card on screen became another one.
 local function show(self, bot_id)
   self.state.bot = bot_id
   local row = current(self)
@@ -60,7 +55,6 @@ end
 local function refresh(self)
   if self.cache.loading then return end
   self.cache.loading = true
-  -- Not in a pcall: before Rex 1.1.0-preview.4 waiting inside one stops the whole plugin
   local snapshot, err = cli("snapshot")
   self.cache.loading = false
   self.cache.error = not snapshot and (err or "unknown error") or nil
@@ -73,7 +67,6 @@ local function refresh(self)
   load_thread(self)
 end
 
--- The modification times of what a snapshot is made from. Reading them costs about 1 ms, a snapshot 90.
 local function stamps(snapshot)
   local r = rex.exec(
     { "sh", "-c", [[stat -c %.Y "$@" 2>/dev/null || stat -f %Fm "$@" 2>/dev/null]], "sh", unpack(snapshot.watch) },
@@ -90,7 +83,6 @@ local function poll(self)
     self.cache.loaded = now()
     return
   end
-  -- Taken before the read, so a change during it is read again next time
   self.cache.stamps, self.cache.read = seen, now()
   refresh(self)
 end
@@ -99,7 +91,6 @@ local function act(self, ...)
   local result, err = cli(...)
   self.cache.notice = not result and err or nil
   if result then
-    -- Claims what is approved, whoever approved it and whenever
     local _, work_err = cli("work")
     self.cache.notice = work_err
   end
@@ -111,7 +102,7 @@ local function move(self, by)
   local rows = self.cache.rows
   if not rows or #rows == 0 then return end
   local i = (view.index_of(rows, self.state.bot) - 1 + by) % #rows + 1
-  self.cache.thread = nil
+  self.cache.thread, self.cache.scroll = nil, nil
   show(self, rows[i].bot.id)
   load_thread(self)
 end
@@ -127,7 +118,7 @@ local function decide(self, verdict)
   local row = current(self)
   local r = row and row.request
   if not r or r.state ~= "pending" or r.kind ~= "review" then return end
-  if now() - (self.cache.card_since or 0) < GUARD_SECONDS then
+  if now() - (self.cache.card_since or 0) < NEW_CARD_DELAY_SECONDS then
     self.cache.notice = "カードが切り替わった直後のため、キーを無視しました"
     return
   end
@@ -151,6 +142,12 @@ local function reply(self)
   if text then act(self, "reply", row.bot.id, text) end
 end
 
+local function scroll(self, direction)
+  local view_height = self.cache.thread_height
+  if not view_height then return end
+  self.cache.scroll = (self.cache.first or 1) + direction * math.max(1, math.floor(view_height / 2))
+end
+
 local KEYS = {
   j = function(self)
     move(self, 1)
@@ -167,6 +164,13 @@ local KEYS = {
   r = reply,
 }
 KEYS.down, KEYS.up = KEYS.j, KEYS.k
+KEYS["shift+j"] = function(self)
+  scroll(self, 1)
+end
+KEYS["shift+k"] = function(self)
+  scroll(self, -1)
+end
+KEYS.pagedown, KEYS.pageup = KEYS["shift+j"], KEYS["shift+k"]
 
 local function clock(at)
   if not at then return "—" end
@@ -217,79 +221,68 @@ local function draw_list(self, frame)
   }
 end
 
-local function draw_card(self, request, frame)
-  local top, rest = frame:cut_top(2)
-  local waiting = request.state == "pending"
-  top:print(1, 1, (waiting and alert or bold)(view.state_label(request)))
-  local lines = { request.title, "" }
-  for _, f in ipairs(request.fields) do
-    lines[#lines + 1] = f.label .. ": " .. f.value
-  end
-  for i, o in ipairs(request.options) do
-    lines[#lines + 1] = i .. ". " .. o
-  end
-  if request.target then lines[#lines + 1] = "対象のcommit: " .. request.target.revision:sub(1, 7) end
-  if request.note then
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = request.note
-  end
-  local shown = {}
-  for _, l in ipairs(lines) do
-    for _, part in ipairs(l == "" and { "" } or rex.text.wrap(l, rest.width)) do
-      shown[#shown + 1] = part
-    end
-  end
-  self.cache.card_fits = #shown <= rest.height
-  for y = 1, math.min(#shown, rest.height) do
-    rest:print(1, y, shown[y])
-  end
-  if not self.cache.card_fits then
-    rest:print(1, rest.height, bad("続きが見えません。ペインを広げてください"))
-  end
-end
-
 local function styled(p)
   return style {
     bold = p.bold,
     dim = p.dim,
     underline = p.link and true or nil,
-    fg = p.link and "cyan" or p.code and "magenta" or nil,
+    fg = p.fg,
+    bg = p.bg,
     link = p.link,
   }(p.text)
 end
 
--- The lines of a conversation. Kept until it is read again or the width changes, as a frame is drawn often.
+local function draw_lines(frame, lines, first)
+  for y = 0, math.min(frame.height, #lines - first + 1) - 1 do
+    local spans = {}
+    for i, p in ipairs(lines[first + y]) do
+      spans[i] = styled(p)
+    end
+    if #spans > 0 then frame:print(1, y + 1, unpack(spans)) end
+  end
+end
+
+local function draw_card(self, request, frame)
+  local lines = ui.request(request, view.state_label(request), frame.width, rex.text.width)
+  self.cache.card_fits = #lines <= frame.height
+  draw_lines(frame, lines, 1)
+  if not self.cache.card_fits then
+    local _, last = frame:cut_bottom(1)
+    last:fill(" ")
+    last:print(1, 1, bad("続きが見えません。ペインを広げてください"))
+  end
+end
+
+local DELIVERY = { queued = "  未送信", sending = "  送信中", failed = "  送信失敗（届いたか不明）" }
+
 local function thread_lines(self, width)
   local thread, kept = self.cache.thread, self.cache.lines
   if kept and kept.thread == thread and kept.width == width then return kept end
   kept = { thread = thread, width = width }
   for _, m in ipairs(thread and thread.messages or {}) do
-    local who = m.author == "owner" and "あなた" or m.author == "bot" and "bot" or "system"
-    local note = " " .. clock(m.at) .. (m.delivery == "queued" and "  未送信" or "")
-    kept[#kept + 1] = { { text = who, bold = true }, { text = note, dim = true } }
-    for _, l in ipairs(markdown.lines(m.text, width, rex.text.width)) do
+    if #kept > 0 then
+      kept[#kept + 1] = {}
+      kept[#kept + 1] = {}
+    end
+    kept.last = #kept + 1
+    for _, l in ipairs(ui.message(m, clock(m.at) .. (DELIVERY[m.delivery] or ""), width, rex.text.width)) do
       kept[#kept + 1] = l
     end
-    kept[#kept + 1] = {}
   end
   self.cache.lines = kept
   return kept
 end
 
--- The end of the conversation, as many whole lines as fit.
 local function draw_thread(self, frame)
   local lines = thread_lines(self, frame.width)
   if #lines == 0 then
     return frame:print(1, 1, dim(self.cache.thread and "会話はまだありません" or "読み込み中…"))
   end
-  local first = math.max(1, #lines - frame.height)
-  for y = 0, math.min(frame.height, #lines) - 1 do
-    local spans = {}
-    for i, p in ipairs(lines[first + y] or {}) do
-      spans[i] = styled(p)
-    end
-    if #spans > 0 then frame:print(1, y + 1, unpack(spans)) end
-  end
+  local bottom = math.max(1, #lines - frame.height + 1)
+  local first = math.max(1, math.min(self.cache.scroll or lines.last, bottom))
+  self.cache.first, self.cache.thread_height = first, frame.height
+  self.cache.more = first < bottom
+  draw_lines(frame, lines, first)
 end
 
 local function draw_detail(self, frame)
@@ -319,18 +312,18 @@ local function hints(self)
   return {
     { key = "r", label = r and r.kind == "question" and "回答" or "返事" },
     { key = "j/k", label = "移動" },
+    { key = "J/K", label = self.cache.more and "スクロール（続きあり）" or "スクロール" },
   }
 end
 
 rex.block_type {
-  name = "dev.bot-page.inbox",
+  name = "dev.rex-bot.inbox",
   title = "Bots",
   description = "Every bot in one pane, with its conversation and what waits for your approval.",
 
   create = function(self)
     self.cache.tick = 0
     self:after(0, function(s)
-      -- What was approved before a crash or a restart
       cli("work")
       refresh(s)
     end)
@@ -349,7 +342,6 @@ rex.block_type {
     local run = KEYS[ev.key]
     if not run then return end
     self.cache.notice = nil
-    -- Only a key shows that someone is looking. An open pane alone marks nothing as read
     local row = current(self)
     if row and row.bot.unread > 0 and not row.request and self.cache.thread then cli("seen", row.bot.id) end
     run(self)

@@ -1,5 +1,3 @@
--- Turns the Markdown the bots write into lines that fit a width. Pure, so it runs outside Rex too.
--- A line is a list of pieces { text, bold, dim, code, link }, which the block draws in its styles.
 local M = {}
 
 local CLOSING, OPENING = {}, {}
@@ -25,7 +23,6 @@ local function piece(text, style)
   return with(style, { text = text })
 end
 
--- The first marker from `from` on that has its end: where it starts and ends, what it holds, and its style.
 local function next_marker(text, from)
   local best
   local function offer(s, e, inner, style, nested)
@@ -56,7 +53,6 @@ function M.inline(text, style)
     local inner_style = with(style, m.style)
     if m.nested then
       for _, p in ipairs(M.inline(m.inner, inner_style)) do
-        -- A link keeps its own target when its label looks like another address
         if m.style.link then p.link = m.style.link end
         out[#out + 1] = p
       end
@@ -78,8 +74,7 @@ local function append(line, text, style)
   end
 end
 
--- What must stay on one line: a word, or one wide character with the punctuation around it.
-local function units(pieces, width)
+local function unbreakable_units(pieces, width)
   local out, open = {}, false
   for _, p in ipairs(pieces) do
     for c in p.text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -103,7 +98,6 @@ local function units(pieces, width)
   return out
 end
 
--- Wraps pieces to a width. `first` starts the first line and `rest` the others.
 local function wrap(pieces, limit, width, first, rest)
   local lines, line, used, empty
   local function start(prefix)
@@ -118,15 +112,13 @@ local function wrap(pieces, limit, width, first, rest)
   start(first)
   local function put(u)
     for _, c in ipairs(u.chars) do
-      -- Only a unit wider than a whole line is cut
       if not empty and used + c[3] > limit then start(rest) end
       append(line, c[1], c[2])
       used, empty = used + c[3], false
     end
   end
-  -- Spaces are drawn once what follows them fits, so that a line does not end in them
   local spaces, held = {}, 0
-  for _, u in ipairs(units(pieces, width)) do
+  for _, u in ipairs(unbreakable_units(pieces, width)) do
     if u.kind == "space" then
       spaces[#spaces + 1], held = u, held + u.w
     else
@@ -148,6 +140,7 @@ local function wrap(pieces, limit, width, first, rest)
   end
   return lines
 end
+M.wrap = wrap
 
 local function cells(row)
   local out = {}
@@ -165,7 +158,6 @@ local function pieces_width(pieces, width)
   return w
 end
 
--- Aligned columns when they fit, else each row as wrapped text.
 local function draw_table(rows, limit, width, add)
   local widths, total = {}, 0
   for _, row in ipairs(rows) do
@@ -195,7 +187,16 @@ local function draw_table(rows, limit, width, add)
   end
 end
 
---- `width` measures a string in columns, such as rex.text.width.
+function M.table(rows, limit, width)
+  local out = {}
+  draw_table(rows, limit, width, function(lines)
+    for _, l in ipairs(lines) do
+      out[#out + 1] = l
+    end
+  end)
+  return out
+end
+
 function M.lines(text, limit, width)
   local out, fenced, rows = {}, false, {}
   local function add(lines)

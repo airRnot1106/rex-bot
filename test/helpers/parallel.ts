@@ -1,6 +1,3 @@
-// Drives several bot-page processes at once. The CLI path is a parameter so the same
-// scenario can run against a mutated copy of the source.
-
 import { spawn } from "node:child_process";
 
 export type Finished = { code: number | null; signal: NodeJS.Signals | null; stdout: string };
@@ -18,7 +15,6 @@ export function spawnCli(cli: string, args: string[], env: Record<string, string
   });
 }
 
-/** Every process decides the same request, then every process tries to do the work. */
 export async function parallelDecideAndWork(
   cli: string,
   env: Record<string, string>,

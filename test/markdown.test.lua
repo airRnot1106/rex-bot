@@ -1,8 +1,7 @@
--- usage: luajit test/markdown.test.lua, from bot-page
+-- usage: luajit test/markdown.test.lua, from rex-bot
 package.path = "lua/?.lua;" .. package.path
-local markdown = require("bot-page.markdown")
+local markdown = require("rex-bot.markdown")
 
--- Wide enough for the test: three-byte characters take two columns, apart from the ones Rex draws in one
 local function width(s)
   local n = 0
   for c in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -57,7 +56,6 @@ check(
 )
 check("only web addresses become links", "[x](file:///etc/passwd)", plain("[x](file:///etc/passwd)"))
 
--- What the bots wrote, when a file is given
 if arg[1] then
   local f = assert(io.open(arg[1]))
   local text = f:read("*a")

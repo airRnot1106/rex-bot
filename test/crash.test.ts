@@ -1,6 +1,3 @@
-// Evidence 1: kill -9 at every boundary, and right after a decision commits.
-// The approval survives, and the journal never holds two effects for one request id.
-
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
@@ -15,12 +12,9 @@ const DECIDE_THEN_DIE = fileURLToPath(new URL("./helpers/decide-then-die.ts", im
 
 const POINTS: CrashPoint[] = ["after-claim", "before-effect", "after-effect", "before-commit"];
 
-/** Where each crash leaves the request once `work` has run again. */
 const SETTLES_AS: Record<CrashPoint, { state: InboxRequest["state"]; effects: number }> = {
-  // The effect never ran, so the owner is asked again at the revision the target is at now.
   "after-claim": { state: "invalidated", effects: 0 },
   "before-effect": { state: "invalidated", effects: 0 },
-  // The effect landed, so probing the target shows the work is done.
   "after-effect": { state: "done", effects: 1 },
   "before-commit": { state: "done", effects: 1 },
 };
@@ -32,7 +26,7 @@ describe("a process killed mid-flight", () => {
       space.add(makeRequest({ id: "r1" }));
       space.cli("decide", "r1", "approve");
 
-      const killed = space.raw(["work"], { BOT_PAGE_CRASH_AT: point });
+      const killed = space.raw(["work"], { REX_BOT_CRASH_AT: point });
       assert.equal(killed.signal, "SIGKILL", `work should have been killed at ${point}`);
 
       const store = space.store();
