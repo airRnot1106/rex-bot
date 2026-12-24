@@ -1,0 +1,39 @@
+[
+  {
+    "id": "merge:example/app#12@0123456789ab",
+    "kind": "review",
+    "action": "merge",
+    "title": "app #12 をmergeしますか？",
+    "fields": [
+      { "label": "更新内容", "value": "Bump left-pad from 1.2.0 to 1.3.0" },
+      { "label": "経過", "value": "3日" },
+      { "label": "merge方法", "value": "squash" },
+      { "label": "CI", "value": "SUCCESS" }
+    ],
+    "target": {
+      "kind": "pull_request",
+      "repo": "example/app",
+      "number": 12,
+      "revision": "0123456789abcdef0123456789abcdef01234567"
+    }
+  },
+  {
+    "id": "merge:example/site#7@89abcdef0123",
+    "kind": "review",
+    "action": "merge",
+    "title": "site #7 をmergeしますか？",
+    "fields": [
+      { "label": "更新内容", "value": "Bump right-pad from 2.4.1 to 3.0.0" },
+      { "label": "注意", "value": "メジャー更新" },
+      { "label": "経過", "value": "10日" },
+      { "label": "merge方法", "value": "merge" },
+      { "label": "CI", "value": "なし" }
+    ],
+    "target": {
+      "kind": "pull_request",
+      "repo": "example/site",
+      "number": 7,
+      "revision": "89abcdef0123456789abcdef0123456789abcdef"
+    }
+  }
+]

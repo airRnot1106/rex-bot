@@ -70,6 +70,7 @@
           src = fileset.toSource {
             root = ./.;
             fileset = fileset.unions [
+              ./format.md
               ./lua
               ./package.json
               ./src
@@ -78,11 +79,11 @@
           nativeBuildInputs = [ pkgs.makeWrapper ];
           dontBuild = true;
           dontConfigure = true;
-          # The plugin, for Rex to load: lua/ goes on package.path
+          # lua/ goes on Rex's package.path, and format.md into the instructions of the bots
           installPhase = ''
             runHook preInstall
             mkdir -p "$out/share/rex-bot"
-            cp -r lua package.json src "$out/share/rex-bot/"
+            cp -r format.md lua package.json src "$out/share/rex-bot/"
             makeWrapper ${getExe pkgs.nodejs_24} "$out/bin/rex-bot" \
               --add-flags "$out/share/rex-bot/src/cli.ts"
             runHook postInstall

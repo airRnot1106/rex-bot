@@ -149,7 +149,7 @@ describe("the rex-bot CLI", () => {
       input: JSON.stringify({ botId: "bot-1", kind: "review" }),
     });
     assert.equal(run.status, 1);
-    assert.match(String((JSON.parse(run.stdout) as { error: string }).error), /needs an id/);
+    assert.match(String((JSON.parse(run.stdout) as { error: string }).error), /needs id/);
   });
 
   it("executes an approved request once and then has nothing left to do", () => {

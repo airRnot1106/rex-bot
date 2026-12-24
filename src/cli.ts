@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CLEAR_ALL, type Report, reports, sequences } from "./activity.ts";
+import { parseCard, parseCards } from "./card.ts";
 import { MergeExecutor } from "./merge-executor.ts";
 import { FakeExecutor } from "./fake-executor.ts";
 import { HermesSource, hermesHome } from "./hermes.ts";
@@ -22,17 +23,11 @@ const STATUS_LINE = "ボットの状態を Rex のアクティビティに送っ
 const TROUBLE_CHARS = 40;
 
 const USAGE = [
-  "rex-bot snapshot",
-  "rex-bot thread BOT",
-  "rex-bot seen BOT",
-  "rex-bot decide ID approve|reject",
-  "rex-bot answer ID TEXT",
-  "rex-bot reply BOT TEXT",
-  "rex-bot deliver BOT",
-  "rex-bot work",
-  "rex-bot add FILE|-",
-  "rex-bot offer BOT FILE|-",
-  "rex-bot activity",
+  "rex-bot offer BOT FILE|-    set the cards of BOT that wait for approval",
+  "",
+  "Internal commands, which may change:",
+  "  snapshot, thread BOT, seen BOT, decide ID approve|reject, answer ID TEXT,",
+  "  reply BOT TEXT, deliver BOT, work, add FILE|-, activity",
 ].join("\n");
 
 function stateDir(): string {
@@ -75,31 +70,6 @@ function thread(store: Store, botId: string): Thread {
     .filter((reply) => reply.delivery !== "sent" && !said.some((m) => m.author === "owner" && m.text === reply.text && m.at >= reply.at));
   const messages = [...said, ...waiting].sort((a, b) => a.at.localeCompare(b.at));
   return { botId, messages: messages.slice(-THREAD_LIMIT) };
-}
-
-function parseRequest(text: string, now: string): InboxRequest {
-  const raw = JSON.parse(text) as Record<string, unknown>;
-  if (typeof raw["id"] !== "string" || raw["id"] === "") throw new Error("a request needs an id");
-  if (typeof raw["botId"] !== "string" || raw["botId"] === "") throw new Error("a request needs a botId");
-  const kind = raw["kind"];
-  if (kind !== "review" && kind !== "question") throw new Error('kind must be "review" or "question"');
-  if (raw["state"] !== undefined && raw["state"] !== "pending") throw new Error("a new request has to be pending");
-  return {
-    id: raw["id"],
-    botId: raw["botId"],
-    kind,
-    title: typeof raw["title"] === "string" ? raw["title"] : "",
-    fields: (raw["fields"] as InboxRequest["fields"] | undefined) ?? [],
-    options: (raw["options"] as string[] | undefined) ?? [],
-    action: (raw["action"] as string | null | undefined) ?? null,
-    target: (raw["target"] as InboxRequest["target"] | undefined) ?? null,
-    state: "pending",
-    answer: null,
-    note: null,
-    replacedBy: null,
-    createdAt: typeof raw["createdAt"] === "string" ? raw["createdAt"] : now,
-    updatedAt: typeof raw["updatedAt"] === "string" ? raw["updatedAt"] : now,
-  };
 }
 
 function decide(store: Store, id: string, decision: string, at: string): { request: InboxRequest } {
@@ -303,12 +273,11 @@ async function run(argv: string[]): Promise<unknown> {
       }
       case "offer": {
         const botId = need(rest[0], "a bot id");
-        const given = JSON.parse(readInput(need(rest[1], "a file, or - for stdin"))) as object[];
-        const requests = given.map((request) => parseRequest(JSON.stringify({ ...request, botId }), at));
-        return store.offer(botId, requests, at);
+        const cards = parseCards(JSON.parse(readInput(need(rest[1], "a file, or - for stdin"))), botId, at);
+        return store.offer(botId, cards, at);
       }
       case "add": {
-        const request = parseRequest(readInput(need(rest[0], "a file, or - for stdin")), at);
+        const request = parseCard(JSON.parse(readInput(need(rest[0], "a file, or - for stdin"))), at);
         const inserted = store.insert(request);
         return { inserted, request: store.get(request.id) };
       }
