@@ -186,6 +186,38 @@ describe("the rex-bot CLI", () => {
   });
 });
 
+describe("without a merge tool", () => {
+  const WITHOUT = { REX_BOT_EXECUTOR: "", REX_BOT_MERGE_TOOL: "" };
+
+  it("leaves a card waiting when it is approved, and says why", () => {
+    const space = inbox();
+    space.add(makeRequest({ id: "r1" }));
+    const before = space.store().get("r1");
+    const run = space.raw(["decide", "r1", "approve"], WITHOUT);
+    assert.equal(run.status, 1);
+    assert.match(String(run.json["error"]), /merge_tool/);
+    space.raw(["work"], WITHOUT);
+    assert.deepEqual(space.store().get("r1"), before);
+  });
+
+  it("keeps an approved card until a merge tool is set", () => {
+    const space = inbox();
+    space.add(makeRequest({ id: "approved" }));
+    space.cli("decide", "approved", "approve");
+    space.raw(["work"], WITHOUT);
+    assert.equal(space.store().get("approved")?.state, "approved");
+    space.cli("work");
+    assert.equal(space.store().get("approved")?.state, "done");
+  });
+
+  it("still rejects a card", () => {
+    const space = inbox();
+    space.add(makeRequest({ id: "r1" }));
+    assert.equal(space.raw(["decide", "r1", "reject"], WITHOUT).status, 0);
+    assert.equal(space.store().get("r1")?.state, "rejected");
+  });
+});
+
 it("fails an approved merge when the merge tool is missing, and never says that it is done", () => {
   const space = inbox();
   space.add(makeRequest({ id: "r1" }));

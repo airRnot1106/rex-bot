@@ -109,6 +109,7 @@ function decide(store: Store, id: string, decision: string, at: string): { reque
   if (request === null) throw new Error(`no such request: ${id}`);
   if (request.kind !== "review") throw new Error(`only a review takes a decision, and ${id} is a ${request.kind}`);
   if (request.state === to) return { request };
+  if (to === "approved" && executor() === null) throw new Error("merge_tool が未設定のため、承認できません");
   const result = store.transition({ id, expected: request.state, to, actor: `decide/${decision}`, at });
   if (result.ok) return { request: result.request };
   if (result.request !== null && result.request.state === to) return { request: result.request };
@@ -133,9 +134,10 @@ function answer(store: Store, id: string, text: string, at: string): { request: 
   throw new Error(`cannot answer a request that is ${result.request?.state ?? "gone"}`);
 }
 
-function executor(): Executor {
+function executor(): Executor | null {
   if (process.env["REX_BOT_EXECUTOR"] === "fake") return new FakeExecutor(stateDir());
-  return new MergeExecutor(process.env["REX_BOT_MERGE_TOOL"] ?? join(hermesHome(), "rex-bot-merge"));
+  const tool = process.env["REX_BOT_MERGE_TOOL"] ?? "";
+  return tool === "" ? null : new MergeExecutor(tool);
 }
 
 function deliverLater(botId: string): void {
@@ -294,9 +296,11 @@ async function run(argv: string[]): Promise<unknown> {
       }
       case "deliver":
         return await deliver(store, need(rest[0], "a bot id"));
-      case "work":
+      case "work": {
+        const merging = executor();
         store.waitingBots().forEach(deliverLater);
-        return work(store, executor(), () => new Date());
+        return merging === null ? { reconciled: [], executed: [] } : work(store, merging, () => new Date());
+      }
       case "offer": {
         const botId = need(rest[0], "a bot id");
         const given = JSON.parse(readInput(need(rest[1], "a file, or - for stdin"))) as object[];
