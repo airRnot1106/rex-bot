@@ -1,16 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      github-actions:
-        patterns: ["*"]
-    commit-message:
-      prefix: build
   - package-ecosystem: nix
     directory: /
     schedule:
@@ -19,6 +8,23 @@ updates:
       default-days: 7
     groups:
       flake-inputs:
-        patterns: ["*"]
-    commit-message:
-      prefix: build
+        patterns:
+          - "*"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      major:
+        patterns:
+          - "*"
+        update-types:
+          - major
