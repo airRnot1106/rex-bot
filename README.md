@@ -4,7 +4,11 @@ Manage your [Hermes](https://hermesagent.com) bots inside [Rex](https://www.supe
 
 When a bot wants to merge a pull request, it puts a card in the pane. Review it and press `y` or `n`. The merge runs at most once, and only on the commit shown on the card. If the pull request is updated in the meantime, you are asked again.
 
-The pane's UI is in Japanese.
+![A card that asks to merge a pull request, with the keys to approve or reject it](docs/approval.png)
+
+![A bot's report on a test run, drawn as number tiles and a card](docs/report.png)
+
+The pane's UI is in Japanese. The screenshots show made-up bots, with the UI translated into English.
 
 ## Quick start
 
