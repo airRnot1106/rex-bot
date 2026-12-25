@@ -44,6 +44,7 @@ Run `rex config reload`, then press Ctrl+B, Ctrl+A. The bots open in their own s
 | `J`, `K`, Page Down, Page Up | Scroll |
 | `y`, `n` | Approve or reject the card (available 0.8 seconds after it appears) |
 | `r` | Message the bot or answer its question |
+| `t` | Start a task that the bot's latest report leaves to you. Type its number, and a session opens in a worktree of its branch |
 
 ## Options
 
@@ -54,9 +55,21 @@ Pass these to `setup { ... }`.
 | `bin` | Full path to the `rex-bot` command. Required |
 | `merge_tool` | Full path to the command that merges what you approve. Optional. When unset, `n` still rejects the card, while `y` keeps it pending and warns that `merge_tool` is not set |
 
+| `task` | Where and how to start a task. Optional. `{ repos = DIR, worktrees = DIR, command = { PROGRAM, ARGUMENT... } }`. When unset, `t` warns that `task` is not set |
+
 If a file is missing, a path is relative, or an option is misspelled, the configuration fails with a message starting with `rex-bot: setup:`. Run `rex config check` to see it. If a reload fails, Rex keeps the previous configuration.
 
 The activity terminal comes back by itself when the Rex server restarts. It keeps the options it was started with, so after changing an option, close it and reopen the bots.
+
+### Tasks
+
+A bot leaves work to you with a `Task` in its report, which names a repository, a branch and what to do there (see [format.md](format.md)). `t` and the number of the task do the following.
+
+1. Find the repository at `repos/OWNER/NAME` and fetch `origin`.
+2. Use the worktree that already holds the branch. Otherwise add one at `worktrees/OWNER/NAME/BRANCH`, with `/` in the branch written as `-`. A branch of `origin` is checked out, and a branch that does not exist is created from the default branch of `origin`.
+3. Open a Rex session there. With `command`, the session runs it with the text of the task as its last argument. Without it, the session is a shell.
+
+The text reaches the program unchanged, and no shell reads it. It is still written by a bot, and a program such as a coding agent acts on it. The pane shows the text as written, so read it before you type the number. Only the tasks of the bot's latest report can be started.
 
 ### The merge tool
 
@@ -106,6 +119,7 @@ See [test/fixtures/cards.json](test/fixtures/cards.json) for example cards.
 ## Requirements
 
 - Rex 1.1 or later (tested with 1.1.0-preview.2 on macOS; Linux is untested)
+- `git` on the `PATH` of the Rex server, to start a task
 - Hermes, with its API server running on `127.0.0.1:8642` for replies. `API_SERVER_KEY` is read from each profile's `.env`
 
 ## Development

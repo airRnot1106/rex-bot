@@ -6,7 +6,7 @@ local M = {}
 
 local INBOX = "dev.rex-bot.inbox"
 local ACTIVITY_LABEL = "Bots activity"
-local OPTIONS = { bin = true, merge_tool = true }
+local OPTIONS = { bin = true, merge_tool = true, task = true }
 
 local function fail(why)
   error("rex-bot: setup: " .. why, 0)
@@ -21,13 +21,45 @@ local function check_file(name, path)
   file:close()
 end
 
+local function check_task(task)
+  if type(task) ~= "table" then fail("task must be a table with repos and worktrees") end
+  for _, name in ipairs { "repos", "worktrees" } do
+    local path = task[name]
+    if type(path) ~= "string" or path:sub(1, 1) ~= "/" then
+      fail("task." .. name .. " must be the full path of a folder, and is " .. tostring(path))
+    end
+  end
+  for name in pairs(task) do
+    if name ~= "repos" and name ~= "worktrees" and name ~= "command" then
+      fail("there is no option task." .. tostring(name) .. ", only repos, worktrees and command")
+    end
+  end
+  if task.command == nil then return end
+  if type(task.command) ~= "table" or #task.command == 0 then fail("task.command must be a list of words") end
+  for _, word in ipairs(task.command) do
+    if type(word) ~= "string" then fail("task.command must be a list of words") end
+  end
+end
+
+-- The words of a command as a JSON array, for the environment of the pane
+local function words(command)
+  local out = {}
+  for i, word in ipairs(command or {}) do
+    out[i] = '"' .. word:gsub('[%c"\\]', function(c)
+      return ("\\u%04x"):format(c:byte())
+    end) .. '"'
+  end
+  return "[" .. table.concat(out, ",") .. "]"
+end
+
 local function check(opts)
   if type(opts) ~= "table" then fail("give it a table of options") end
   for name in pairs(opts) do
-    if not OPTIONS[name] then fail("there is no option " .. tostring(name) .. ", only bin and merge_tool") end
+    if not OPTIONS[name] then fail("there is no option " .. tostring(name) .. ", only bin, merge_tool and task") end
   end
   check_file("bin", opts.bin)
   if opts.merge_tool ~= nil then check_file("merge_tool", opts.merge_tool) end
+  if opts.task ~= nil then check_task(opts.task) end
   if not rex.plugin then fail("needs Rex 1.1 or later") end
 end
 
@@ -101,7 +133,15 @@ end
 function M.setup(opts)
   check(opts)
   -- An empty value means no merge tool, and overrides REX_BOT_MERGE_TOOL in the server's environment
-  local env = { REX_BOT_BIN = opts.bin, REX_BOT_MERGE_TOOL = opts.merge_tool or "" }
+  local task = opts.task or {}
+  local env = {
+    REX_BOT_BIN = opts.bin,
+    REX_BOT_MERGE_TOOL = opts.merge_tool or "",
+    -- Empty folders mean that no task can be started from the pane
+    REX_BOT_TASK_REPOS = task.repos or "",
+    REX_BOT_TASK_WORKTREES = task.worktrees or "",
+    REX_BOT_TASK_COMMAND = words(task.command),
+  }
 
   rex.plugin { name = "rex-bot", module = "rex-bot.block", env = env }
 

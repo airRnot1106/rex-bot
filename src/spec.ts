@@ -1,9 +1,12 @@
+import { isBranch, isRepo } from "./task.ts";
+
 export type Node = { type: string; props: Record<string, unknown>; children: Node[] };
 export type Part = { kind: "text"; text: string } | { kind: "ui"; root: Node };
 
 type Check = (value: unknown) => boolean;
 
 const text: Check = (v) => typeof v === "string" || typeof v === "number";
+const words: Check = (v) => typeof v === "string" && v.trim() !== "";
 const tone: Check = (v) => ["neutral", "info", "success", "warning", "danger"].includes(v as string);
 const url: Check = (v) => typeof v === "string" && /^https?:\/\/\S+$/.test(v);
 const list = (item: Check): Check => (v) => Array.isArray(v) && v.every(item);
@@ -27,6 +30,7 @@ const COMPONENTS: Record<string, Check> = {
   Callout: shape({ text }, { title: text, tone }),
   Code: shape({ text }),
   Table: shape({ columns: list(text), rows: list(list(text)) }),
+  Task: shape({ repo: isRepo, branch: isBranch, text: words }),
 };
 
 const PARENTS = ["Stack", "Card"];

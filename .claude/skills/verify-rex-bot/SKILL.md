@@ -22,6 +22,7 @@ $C help             # every command
 | Replies | `replies` | `r`, Enter, Escape |
 | Approvals | `approvals`, `no-merge-tool` | `y`, `n`, and `r` for a question |
 | Activity | `activity` | looks at Rex's activity view |
+| Tasks | `tasks` | `t`, a number, Enter |
 
 The checks in `e2e/FEATURE.sh` are the list of what each feature does. When a change adds or alters behaviour, add or alter its check there, and see it fail without the change.
 

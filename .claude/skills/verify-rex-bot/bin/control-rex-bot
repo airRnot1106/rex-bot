@@ -37,7 +37,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/rex-bot-verify
 current=$cache/current
 flavor=dev.rex-bot.inbox
 activity_label="Bots activity"
-features=(open bot-list reports replies approvals no-merge-tool activity)
+features=(open bot-list reports replies approvals no-merge-tool activity tasks)
 
 fail() {
 	echo "control-rex-bot: $*" >&2
@@ -84,12 +84,15 @@ open_pane() {
 
 # The complete Rex configuration of the instance
 write_config() {
-	local merge_tool="merge_tool = \"$here/fake-merge-tool\""
+	local merge_tool="merge_tool = \"$here/fake-merge-tool\","
 	[ "$1" != no-merge-tool ] || merge_tool=
 	cat >"$world/home/.config/rex/init.lua" <<-LUA
 		local lua = "$store_path/share/rex-bot/lua/"
 		package.path = lua .. "?.lua;" .. lua .. "?/init.lua;" .. package.path
-		require("rex-bot").setup { bin = "$store_path/bin/rex-bot", $merge_tool }
+		require("rex-bot").setup {
+			bin = "$store_path/bin/rex-bot", $merge_tool
+			task = { repos = "$world/home/repos", worktrees = "$world/home/worktrees", command = { "$here/fake-agent", "--flag" } },
+		}
 		rex.bind("ctrl+b>ctrl+a", "bots_open")
 	LUA
 	inside "$rex_bin" config check >"$world/config.log" 2>&1 || fail "the configuration has errors: $(grep '^error' "$world/config.log")"

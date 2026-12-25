@@ -128,9 +128,9 @@ describe("format.md", () => {
 
   it("names only components that the pane draws", () => {
     const items = [{ label: "a", value: "b", url: "https://example.com/1" }];
-    const props = { title: "a", text: "a", columns: ["a"], rows: [["a"]] };
+    const props = { title: "a", text: "a", columns: ["a"], rows: [["a"]], repo: "example/app", branch: "fix/a" };
     const documented = [...format.matchAll(/^- ([A-Z]\w+) \{/gm)].map((match) => match[1] as string);
-    assert.equal(documented.length, 10);
+    assert.equal(documented.length, 11);
     for (const type of documented) {
       const spec = { root: "it", elements: { it: { type, props: { ...props, items: type === "List" ? ["a"] : items } } } };
       const parts = toParts(`\`\`\`json-render\n${JSON.stringify(spec)}\n\`\`\``);

@@ -11,9 +11,10 @@ import { parseCard, parseCards } from "./card.ts";
 import { MergeExecutor } from "./merge-executor.ts";
 import { FakeExecutor } from "./fake-executor.ts";
 import { HermesSource, hermesHome } from "./hermes.ts";
-import { toParts } from "./spec.ts";
+import { type Part, toParts } from "./spec.ts";
 import { Store } from "./store.ts";
 import { type Executor, type InboxRequest, type Message, type RequestState, type Snapshot, type Source, type Thread } from "./types.ts";
+import { type Task, prepare, tasksOf } from "./task.ts";
 import { work } from "./work.ts";
 
 const THREAD_LIMIT = 50;
@@ -27,7 +28,7 @@ const USAGE = [
   "",
   "Internal commands, which may change:",
   "  snapshot, thread BOT, seen BOT, decide ID approve|reject, answer ID TEXT,",
-  "  reply BOT TEXT, deliver BOT, work, add FILE|-, activity",
+  "  reply BOT TEXT, deliver BOT, work, add FILE|-, activity, task BOT NUMBER",
 ].join("\n");
 
 function stateDir(): string {
@@ -70,6 +71,25 @@ function thread(store: Store, botId: string): Thread {
     .filter((reply) => reply.delivery !== "sent" && !said.some((m) => m.author === "owner" && m.text === reply.text && m.at >= reply.at));
   const messages = [...said, ...waiting].sort((a, b) => a.at.localeCompare(b.at));
   return { botId, messages: messages.slice(-THREAD_LIMIT) };
+}
+
+// Only the last report of a bot leaves tasks: a later report without one says it is no longer there
+function shown(store: Store, botId: string): { thread: Thread & { messages: (Message & { parts: Part[] })[] }; tasks: Task[] } {
+  const { messages } = thread(store, botId);
+  const drawn = messages.map((message) => ({ ...message, parts: toParts(message.text) }));
+  const last = drawn.findLast((message) => message.author === "bot");
+  return { thread: { botId, messages: drawn }, tasks: last === undefined ? [] : tasksOf(last.parts) };
+}
+
+function startTask(store: Store, botId: string, number: string): unknown {
+  const repos = process.env["REX_BOT_TASK_REPOS"] ?? "";
+  const worktrees = process.env["REX_BOT_TASK_WORKTREES"] ?? "";
+  if (repos === "" || worktrees === "") throw new Error("task が未設定のため、着手できません");
+  const task = shown(store, botId).tasks.find((each) => String(each.number) === number);
+  if (task === undefined) throw new Error(`${botId} の最新の報告に、着手 ${number} はありません`);
+  const command: unknown = JSON.parse(process.env["REX_BOT_TASK_COMMAND"] || "[]");
+  if (!Array.isArray(command) || !command.every((word) => typeof word === "string")) throw new Error("REX_BOT_TASK_COMMAND must be a JSON array of strings");
+  return { ...task, ...prepare(task, { repos, worktrees }), command: command.length === 0 ? [] : [...command, task.text] };
 }
 
 function decide(store: Store, id: string, decision: string, at: string): { request: InboxRequest } {
@@ -245,11 +265,12 @@ async function run(argv: string[]): Promise<unknown> {
     switch (command) {
       case "snapshot":
         return snapshot(store, now);
-      case "thread":
-        {
-        const { botId, messages } = thread(store, need(rest[0], "a bot id"));
-        return { botId, messages: messages.map((message) => ({ ...message, parts: toParts(message.text) })) };
+      case "thread": {
+        const { thread: drawn, tasks } = shown(store, need(rest[0], "a bot id"));
+        return { ...drawn, tasks: tasks.length };
       }
+      case "task":
+        return startTask(store, need(rest[0], "a bot id"), need(rest[1], "the number of a task"));
       case "seen": {
         const botId = need(rest[0], "a bot id");
         store.markSeen(botId, at);
