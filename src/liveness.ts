@@ -47,13 +47,27 @@ function running(pid: number): boolean {
   }
 }
 
+// What a process started stays in its group, and a group keeps its number while one of them runs
+function groupRunning(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+export function ownerOf(pid: number): Owner {
+  return { pid, start: startTime(pid) ?? UNKNOWN_START, host: hostname() };
+}
+
 export function self(): Owner {
   return { pid: process.pid, start: SELF_START ?? UNKNOWN_START, host: hostname() };
 }
 
 export function alive(owner: Owner): boolean {
   if (owner.host !== hostname()) return true;
-  if (SELF_START === null || owner.start === UNKNOWN_START) return running(owner.pid);
+  if (SELF_START === null || owner.start === UNKNOWN_START) return running(owner.pid) || groupRunning(owner.pid);
   const start = startTime(owner.pid);
-  return start === null ? running(owner.pid) : start === owner.start;
+  return start === null ? running(owner.pid) || groupRunning(owner.pid) : start === owner.start;
 }

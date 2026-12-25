@@ -32,12 +32,18 @@ const COMPONENTS: Record<string, Check> = {
 const PARENTS = ["Stack", "Card"];
 const MAX_ELEMENTS = 200;
 
+// Without the characters that steer a terminal or turn the reading direction around
+function printable(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
+export function oneLine(text: string): string {
+  return printable(text).replace(/\s+/g, " ").trim();
+}
+
 function clean(value: unknown, key = ""): unknown {
   if (typeof value === "number") return String(value);
-  if (typeof value === "string") {
-    const printable = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
-    return key === "text" ? printable : printable.replace(/\s+/g, " ").trim();
-  }
+  if (typeof value === "string") return key === "text" ? printable(value) : oneLine(value);
   if (Array.isArray(value)) return value.map((item) => clean(item));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(

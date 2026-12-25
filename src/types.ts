@@ -1,3 +1,5 @@
+import type { Owner } from "./liveness.ts";
+
 export type RequestState =
   | "pending"
   | "approved"
@@ -61,7 +63,14 @@ export type Snapshot = {
 export type Message = { id: string; author: "owner" | "bot" | "system"; text: string; at: string; delivery: "sent" | "queued" | "sending" | "failed" };
 export type Thread = { botId: string; messages: Message[] };
 
+export type Probe = { state: "open" | "done"; revision: string } | { state: "unreadable"; note: string };
+
+// "refused" is an answer: the target was looked at and left alone. "unknown" is no answer, and the
+// action may have landed.
+export type Outcome = { result: "done" | "changed" | "refused" | "unknown"; note: string | null };
+
 export interface Executor {
-  probe(target: Target): { state: "open" | "done"; revision: string };
-  run(key: string, action: string, target: Target): { result: "done" | "failed" | "changed"; note: string | null };
+  probe(target: Target): Probe;
+  /** Calls started with the process that acts, once there is one that may outlive the caller. */
+  run(key: string, action: string, target: Target, started: (tool: Owner) => void): Outcome | Promise<Outcome>;
 }

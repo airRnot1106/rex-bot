@@ -49,7 +49,7 @@ describe("the fake executor", () => {
   it("reports the failure a target was told to produce", () => {
     const fake = executor();
     fake.writeTarget(TARGET, { state: "open", revision: "rev-one", fail: "the merge was blocked" });
-    assert.deepEqual(fake.run("r1", "merge", TARGET), { result: "failed", note: "the merge was blocked" });
+    assert.deepEqual(fake.run("r1", "merge", TARGET), { result: "refused", note: "the merge was blocked" });
     assert.equal(fake.effects("r1").length, 0);
   });
 });

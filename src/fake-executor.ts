@@ -1,7 +1,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crashIfAsked } from "./crash.ts";
-import type { Executor, Target } from "./types.ts";
+import type { Executor, Outcome, Target } from "./types.ts";
 
 export type JournalEntry = {
   at: string;
@@ -91,7 +91,7 @@ export class FakeExecutor implements Executor {
     return { state: file.state, revision: file.revision };
   }
 
-  run(key: string, action: string, target: Target): { result: "done" | "failed" | "changed"; note: string | null } {
+  run(key: string, action: string, target: Target): Outcome {
     const at = new Date().toISOString();
     this.#append({ at, key, phase: "call", action, slug: slugOf(target), revision: target.revision });
 
@@ -106,7 +106,7 @@ export class FakeExecutor implements Executor {
       return { result: "changed", note: `target is at ${file.revision}, not ${target.revision}` };
     }
     if (file.fail !== undefined) {
-      return { result: "failed", note: file.fail };
+      return { result: "refused", note: file.fail };
     }
     if (file.state === "done") {
       return { result: "done", note: "target was already done" };

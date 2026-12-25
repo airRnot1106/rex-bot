@@ -197,6 +197,21 @@ describe("what a bot offers for approval", () => {
     assert.deepEqual(store.offer("keeper", [b, c], at), { added: ["c"], withdrawn: ["a"] });
     assert.deepEqual(store.all().map((r) => [r.id, r.state]).sort(), [["a", "invalidated"], ["b", "rejected"], ["c", "pending"], ["other", "pending"]]);
   });
+
+  it("keeps the card that asks again about a target that moved, for as long as the bot offers the first card", () => {
+    const store = harness().store();
+    const at = "2026-12-24T00:00:00.000Z";
+    const a = makeRequest({ id: "a", botId: "keeper" });
+    const again = { ...a, id: "a~2" };
+    store.offer("keeper", [a], at);
+    store.transition({ id: "a", expected: "pending", to: "invalidated", actor: "test", at, patch: { replacedBy: "a~2" }, alsoInsert: again });
+
+    assert.deepEqual(store.offer("keeper", [a], at), { added: [], withdrawn: [] });
+    assert.equal(store.get("a~2")?.state, "pending");
+
+    assert.deepEqual(store.offer("keeper", [], at), { added: [], withdrawn: ["a~2"] });
+    assert.equal(store.get("a~2")?.state, "invalidated");
+  });
 });
 
 describe("the merge executor", () => {
@@ -211,18 +226,31 @@ describe("the merge executor", () => {
   }
   const target = { kind: "pull_request" as const, repo: "o/r", number: 1, revision: "abc" };
 
-  it("reports a merge, a PR that moved, and a refusal", () => {
-    assert.equal(executor({ merged: true }).run("k", "merge", target).result, "done");
-    assert.equal(executor({ merged: false, refused: ["PR changed after the approval"] }).run("k", "merge", target).result, "changed");
-    assert.deepEqual(executor({ merged: false, refused: ["conflict"] }).run("k", "merge", target), { result: "failed", note: "conflict" });
+  const run = (printed: object, action = "merge") => executor(printed).run("k", action, target, () => {});
+
+  it("reports a merge, a PR that moved, and a refusal", async () => {
+    assert.equal((await run({ merged: true })).result, "done");
+    assert.equal((await run({ merged: false, refused: ["PR changed after the approval"] })).result, "changed");
+    assert.deepEqual(await run({ merged: false, refused: ["conflict"] }), { result: "refused", note: "conflict" });
   });
 
-  it("does nothing but merge", () => {
-    assert.equal(executor({ merged: true }).run("k", "close", target).result, "failed");
+  it("does not take an answer without a verdict for a refusal", async () => {
+    assert.deepEqual(await run({ errors: ["offline"] }), { result: "unknown", note: "offline" });
+    assert.equal((await run({ merged: false })).result, "unknown");
+    assert.equal((await run([])).result, "unknown");
+  });
+
+  it("has refused when the tool cannot be started", async () => {
+    const outcome = await new MergeExecutor("/no/such/tool").run("k", "merge", target, () => {});
+    assert.equal(outcome.result, "refused");
+  });
+
+  it("does nothing but merge", async () => {
+    assert.equal((await run({ merged: true }, "close")).result, "refused");
   });
 
   it("reads where a PR stands", () => {
     assert.deepEqual(executor({ state: "MERGED", head: "abc" }).probe(target), { state: "done", revision: "abc" });
-    assert.throws(() => executor({ errors: ["offline"] }).probe(target), /offline/);
+    assert.deepEqual(executor({ errors: ["offline"] }).probe(target), { state: "unreadable", note: "offline" });
   });
 });

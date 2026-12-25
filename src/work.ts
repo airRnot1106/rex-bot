@@ -1,7 +1,7 @@
 import { crashIfAsked } from "./crash.ts";
 import { self } from "./liveness.ts";
 import type { Store } from "./store.ts";
-import type { Executor, InboxRequest, RequestState } from "./types.ts";
+import type { Executor, InboxRequest, Outcome, RequestState, Target } from "./types.ts";
 
 export type WorkReport = {
   reconciled: { id: string; to: RequestState; note: string }[];
@@ -28,13 +28,16 @@ function replacement(request: InboxRequest, revision: string, at: string): Inbox
   };
 }
 
-export function work(store: Store, executor: Executor, now: () => Date): WorkReport {
+export async function work(store: Store, executor: Executor, now: () => Date): Promise<WorkReport> {
   const report: WorkReport = { reconciled: [], executed: [] };
+
+  const settle = (id: string, expected: RequestState, to: RequestState, actor: string, note: string | null) =>
+    store.transition({ id, expected, to, actor, at: now().toISOString(), patch: { note } }).ok;
 
   const invalidate = (request: InboxRequest, expected: RequestState, revision: string, note: string) => {
     const at = now().toISOString();
     const next = replacement(request, revision, at);
-    const result = store.transition({
+    return store.transition({
       id: request.id,
       expected,
       to: "invalidated",
@@ -42,45 +45,27 @@ export function work(store: Store, executor: Executor, now: () => Date): WorkRep
       at,
       patch: { note, replacedBy: next?.id ?? null },
       alsoInsert: next,
-    });
-    return result;
+    }).ok;
+  };
+
+  const conclude = (request: InboxRequest & { target: Target }, outcome: Outcome): RequestState => {
+    const { id, target } = request;
+    const to = ((): RequestState => {
+      if (outcome.result === "done") return "done";
+      if (outcome.result === "unknown") return "unknown";
+      const probed = executor.probe(target);
+      if (outcome.result === "refused") return probed.state === "done" ? "done" : "failed";
+      if (probed.state !== "open") return "unknown";
+      return invalidate(request, "executing", probed.revision, outcome.note ?? "the target changed") ? "invalidated" : request.state;
+    })();
+    if (to === "invalidated" || to === request.state) return to;
+    return settle(id, "executing", to, "work/execute", outcome.note) ? to : request.state;
   };
 
   for (const request of store.abandoned()) {
-    const at = now().toISOString();
     const note = "the owner process is gone, so the result has to be looked up";
-    const result = store.transition({
-      id: request.id,
-      expected: "executing",
-      to: "unknown",
-      actor: "work/reconcile",
-      at,
-      patch: { note },
-    });
-    if (result.ok) report.reconciled.push({ id: request.id, to: "unknown", note });
-  }
-
-  for (const request of store.inState("unknown")) {
-    if (request.target === null) {
-      const at = now().toISOString();
-      const note = "no target to look up";
-      if (store.transition({ id: request.id, expected: "unknown", to: "invalidated", actor: "work/invalidate", at, patch: { note } }).ok) {
-        report.reconciled.push({ id: request.id, to: "invalidated", note });
-      }
-      continue;
-    }
-    const probed = executor.probe(request.target);
-    if (probed.state === "done") {
-      const at = now().toISOString();
-      const note = "the target is done, so the interrupted run had landed";
-      if (store.transition({ id: request.id, expected: "unknown", to: "done", actor: "work/reconcile", at, patch: { note } }).ok) {
-        report.reconciled.push({ id: request.id, to: "done", note });
-      }
-      continue;
-    }
-    const note = "the interrupted run did not land, so a fresh request takes its place";
-    if (invalidate(request, "unknown", probed.revision, note).ok) {
-      report.reconciled.push({ id: request.id, to: "invalidated", note });
+    if (settle(request.id, "executing", "unknown", "work/reconcile", note)) {
+      report.reconciled.push({ id: request.id, to: "unknown", note });
     }
   }
 
@@ -99,36 +84,44 @@ export function work(store: Store, executor: Executor, now: () => Date): WorkRep
     });
     if (!claim.ok) continue;
     crashIfAsked("after-claim");
-    const request = claim.request;
+    const { action, target } = claim.request;
 
-    if (request.target === null || request.action === null) {
-      const at = now().toISOString();
+    if (target === null || action === null) {
       const note = "nothing to execute: the request has no action on a target";
-      store.transition({ id, expected: "executing", to: "failed", actor: "work/execute", at, patch: { note } });
-      report.executed.push({ id, result: "failed", state: "failed" });
+      settle(id, "executing", "failed", "work/execute", note);
+      report.executed.push({ id, result: "refused", state: "failed" });
       continue;
     }
 
-    const outcome = executor.run(request.id, request.action, request.target);
+    const outcome = await executor.run(id, action, target, (tool) => store.handOver(id, tool));
+    // The tool has ended, and this run settles the request, so another run must not take it as abandoned
+    store.handOver(id, self());
     crashIfAsked("before-commit");
-    const at = now().toISOString();
-    if (outcome.result === "changed") {
-      const revision = executor.probe(request.target).revision;
-      const note = outcome.note ?? "the target changed";
-      const result = invalidate(request, "executing", revision, note);
-      report.executed.push({ id, result: "changed", state: result.ok ? "invalidated" : request.state });
+    report.executed.push({ id, result: outcome.result, state: conclude({ ...claim.request, target }, outcome) });
+  }
+
+  // After the runs, so that a run without an answer is looked up at once
+  for (const request of store.inState("unknown")) {
+    if (request.target === null) {
+      const note = "no target to look up";
+      if (settle(request.id, "unknown", "invalidated", "work/invalidate", note)) {
+        report.reconciled.push({ id: request.id, to: "invalidated", note });
+      }
       continue;
     }
-    const to = outcome.result === "done" ? "done" : "failed";
-    const result = store.transition({
-      id,
-      expected: "executing",
-      to,
-      actor: "work/execute",
-      at,
-      patch: { note: outcome.note },
-    });
-    report.executed.push({ id, result: outcome.result, state: result.ok ? to : request.state });
+    const probed = executor.probe(request.target);
+    if (probed.state === "unreadable") continue;
+    if (probed.state === "done") {
+      const note = "the target is done, so the run had landed";
+      if (settle(request.id, "unknown", "done", "work/reconcile", note)) {
+        report.reconciled.push({ id: request.id, to: "done", note });
+      }
+      continue;
+    }
+    const note = "the run did not land, so a fresh request takes its place";
+    if (invalidate(request, "unknown", probed.revision, note)) {
+      report.reconciled.push({ id: request.id, to: "invalidated", note });
+    }
   }
 
   return report;

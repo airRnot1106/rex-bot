@@ -1,9 +1,19 @@
-import { spawnSync } from "node:child_process";
-import type { Executor, Target } from "./types.ts";
+import { spawn, spawnSync } from "node:child_process";
+import { ownerOf, type Owner } from "./liveness.ts";
+import type { Executor, Outcome, Probe, Target } from "./types.ts";
 
 type Result = { merged?: boolean; refused?: string[]; errors?: string[]; state?: string; head?: string };
 
 const CHANGED = "PR changed after the approval";
+
+function parse(stdout: string): Result | null {
+  try {
+    const result: unknown = JSON.parse(stdout);
+    return typeof result === "object" && result !== null ? (result as Result) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The tool that merges is not in this repository. It prints JSON:
@@ -17,26 +27,34 @@ export class MergeExecutor implements Executor {
     this.#tool = tool;
   }
 
-  #call(...args: string[]): Result {
-    const run = spawnSync(this.#tool, args, { encoding: "utf8" });
-    try {
-      return JSON.parse(run.stdout) as Result;
-    } catch {
-      throw new Error(`${args[0]} failed: ${run.error?.message ?? run.stderr}`);
+  probe(target: Target): Probe {
+    const run = spawnSync(this.#tool, ["probe", target.repo, String(target.number)], { encoding: "utf8" });
+    const { state, head, errors } = parse(run.stdout ?? "") ?? {};
+    if (typeof head !== "string") {
+      return { state: "unreadable", note: errors?.join(", ") ?? run.error?.message ?? "the PR could not be read" };
     }
-  }
-
-  probe(target: Target): { state: "open" | "done"; revision: string } {
-    const { state, head, errors } = this.#call("probe", target.repo, String(target.number));
-    if (head === undefined) throw new Error(errors?.join(", ") ?? "the PR could not be read");
     return { state: state === "MERGED" ? "done" : "open", revision: head };
   }
 
-  run(_key: string, action: string, target: Target): { result: "done" | "failed" | "changed"; note: string | null } {
-    if (action !== "merge") return { result: "failed", note: `unknown action: ${action}` };
-    const out = this.#call("merge", target.repo, String(target.number), target.revision);
-    if (out.merged) return { result: "done", note: "mergeしました" };
-    if (out.refused?.includes(CHANGED)) return { result: "changed", note: CHANGED };
-    return { result: "failed", note: (out.refused ?? out.errors ?? ["unknown error"]).join(", ") };
+  async run(_key: string, action: string, target: Target, started: (tool: Owner) => void): Promise<Outcome> {
+    if (action !== "merge") return { result: "refused", note: `unknown action: ${action}` };
+    // In a group of its own, so that what the tool starts is still seen once the tool itself is gone
+    const child = spawn(this.#tool, ["merge", target.repo, String(target.number), target.revision], {
+      detached: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    if (child.pid === undefined) {
+      const error = await new Promise<Error>((resolve) => child.once("error", resolve));
+      return { result: "refused", note: `the merge tool did not start: ${error.message}` };
+    }
+    started(ownerOf(child.pid));
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    await new Promise((resolve) => child.once("close", resolve));
+    const out = parse(stdout);
+    if (out?.merged === true) return { result: "done", note: "mergeしました" };
+    if (out?.refused?.includes(CHANGED)) return { result: "changed", note: CHANGED };
+    if (out?.merged === false && out.refused !== undefined) return { result: "refused", note: out.refused.join(", ") };
+    return { result: "unknown", note: out?.errors?.join(", ") ?? "the merge tool did not say what happened" };
   }
 }
