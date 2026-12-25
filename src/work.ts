@@ -94,6 +94,8 @@ export async function work(store: Store, executor: Executor, now: () => Date): P
     }
 
     const outcome = await executor.run(id, action, target, (tool) => store.handOver(id, tool));
+    // The tool has ended, and this run settles the request, so another run must not take it as abandoned
+    store.handOver(id, self());
     crashIfAsked("before-commit");
     report.executed.push({ id, result: outcome.result, state: conclude({ ...claim.request, target }, outcome) });
   }

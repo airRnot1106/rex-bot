@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { after, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { self } from "../src/liveness.ts";
+import { MergeExecutor } from "../src/merge-executor.ts";
 import { Store } from "../src/store.ts";
 import type { Executor, Target } from "../src/types.ts";
 import { work as runWork } from "../src/work.ts";
@@ -118,6 +119,24 @@ describe("a merge tool that refuses", () => {
     const request = space.store().get("r1");
     assert.deepEqual([request?.state, request?.note], ["failed", "checks failed"]);
     assert.equal(tool.get(12).state, "OPEN");
+  });
+
+  it("keeps the reason when another run starts while the refusal is checked", async () => {
+    const { space, tool, work } = world();
+    approved(space, "r1", 12);
+    tool.fail("merge blocked");
+    class Polled extends MergeExecutor {
+      override probe(target: Target) {
+        // The pane starts a work of its own every few seconds
+        work();
+        return super.probe(target);
+      }
+    }
+    const store = space.store();
+    await runWork(store, new Polled(tool.env.REX_BOT_MERGE_TOOL as string), () => new Date(AT));
+    const request = store.get("r1");
+    assert.deepEqual([request?.state, request?.note], ["failed", "checks failed"]);
+    assert.deepEqual(store.all().map((each) => each.id), ["r1"]);
   });
 
   it("has nothing left to merge when the pull request was merged elsewhere", () => {
