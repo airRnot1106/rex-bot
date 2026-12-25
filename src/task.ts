@@ -18,6 +18,12 @@ export function isBranchSafeAsArgumentAndPath(value: unknown): boolean {
   return value.split("/").every((name) => NAME.test(name) && !name.includes("..") && !name.endsWith(".") && !name.endsWith(".lock"));
 }
 
+const holdsTask = (node: Node): boolean => node.type === "Task" || node.children.some(holdsTask);
+
+export function anyTaskIn(parts: Part[]): boolean {
+  return parts.some((part) => part.kind === "ui" && holdsTask(part.root));
+}
+
 export function tasksOf(parts: Part[]): Task[] {
   const tasks: Task[] = [];
   const visit = (node: Node, title: string) => {

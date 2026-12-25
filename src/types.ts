@@ -60,7 +60,7 @@ export type Snapshot = {
   requests: InboxRequest[];
 };
 
-export type Message = { id: string; author: "owner" | "bot" | "system"; text: string; at: string; delivery: "sent" | "queued" | "sending" | "failed" };
+export type Message = { id: string; author: "owner" | "bot" | "system"; text: string; at: string; delivery: "sent" | "queued" | "sending" | "failed"; scheduled?: boolean };
 export type Thread = { botId: string; messages: Message[] };
 
 export type Probe = { state: "open" | "done"; revision: string } | { state: "unreadable"; note: string };

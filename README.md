@@ -69,7 +69,7 @@ A bot leaves work to you with a `Task` in its report, which names a repository, 
 2. Use the worktree that already holds the branch. Otherwise add one at `worktrees/OWNER/NAME/BRANCH`, with `/` in the branch written as `-`. A branch of `origin` is checked out, and a branch that does not exist is created from the default branch of `origin`.
 3. Open a Rex session there. With `command`, the session runs it with the text of the task as its last argument. Without it, the session is a shell.
 
-The text reaches the program unchanged, and no shell reads it. It is still written by a bot, and a program such as a coding agent acts on it. The pane shows the text as written, so read it before you type the number. Only the tasks of the bot's latest report can be started.
+Characters that draw nothing are removed from the text. The rest reaches the program unchanged, and no shell reads it. It is still written by a bot, and a program such as a coding agent acts on it. The pane shows the text that the program gets, so read it before you type the number. Only the tasks of the bot's latest report can be started. An answer in the chat that holds no task leaves them as they are.
 
 ### The merge tool
 

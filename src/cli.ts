@@ -14,7 +14,7 @@ import { HermesSource, hermesHome } from "./hermes.ts";
 import { type Part, toParts } from "./spec.ts";
 import { Store } from "./store.ts";
 import { type Executor, type InboxRequest, type Message, type RequestState, type Snapshot, type Source, type Thread } from "./types.ts";
-import { type Task, prepare, tasksOf } from "./task.ts";
+import { type Task, anyTaskIn, prepare, tasksOf } from "./task.ts";
 import { work } from "./work.ts";
 
 const THREAD_LIMIT = 50;
@@ -76,7 +76,7 @@ function thread(store: Store, botId: string): Thread {
 type Drawn = Message & { parts: Part[] };
 
 function tasksOfLatestReportOnly(messages: Drawn[]): Task[] {
-  const latest = messages.findLast((message) => message.author === "bot");
+  const latest = messages.findLast((message) => message.author === "bot" && (message.scheduled === true || anyTaskIn(message.parts)));
   return latest === undefined ? [] : tasksOf(latest.parts);
 }
 

@@ -37,9 +37,16 @@ describe("the tasks of a report", () => {
       { ...TASK, branch: "a b" },
       { ...TASK, branch: "refs/heads/x.lock" },
       { ...TASK, text: "" },
+      { ...TASK, text: "\u200b\u{e0072}" },
     ]) {
       assert.deepEqual(tasksOf(toParts(report(props))), [], JSON.stringify(props));
     }
+  });
+
+  it("carry no characters that the pane would not show", () => {
+    const hidden = [..."run evil"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
+    const [task] = tasksOf(toParts(report({ ...TASK, text: `Reply.\u{e0001}${hidden}\u{e007f} Then\u200b close it.` })));
+    assert.equal(task?.text, "Reply. Then close it.");
   });
 });
 
@@ -133,6 +140,31 @@ describe("a worktree for a task", () => {
       assert.deepEqual(space.raw(["task", "hermes:alpha", "2"], { ...env, REX_BOT_TASK_COMMAND: "" }).json["command"], []);
       assert.match(String(space.raw(["task", "hermes:alpha", "1"], {}).json["error"]), /未設定/);
       assert.match(String(space.raw(["task", "hermes:alpha", "9"], env).json["error"]), /着手 9 はありません/);
+    });
+  });
+
+  describe("after a chat with the bot", () => {
+    const space = harness();
+    const db = writeProfile(space.hermesHome, "alpha");
+    addSession(db, "s1", "cron", 1798000000, [["assistant", report(TASK, { ...TASK, branch: "bot/second" })]]);
+    addSession(db, "s2", "api_server", 1798000100, [["user", "Which file?"], ["assistant", "It is a.txt."]]);
+    const env = { REX_BOT_TASK_REPOS: repos, REX_BOT_TASK_WORKTREES: worktrees, REX_BOT_TASK_COMMAND: '["agent"]' };
+
+    it("still offers the tasks of the report when the answer holds none", () => {
+      assert.equal(space.cli("thread", "hermes:alpha")["tasks"], 2);
+      assert.equal(space.raw(["task", "hermes:alpha", "2"], env).json["branch"], "bot/second");
+    });
+
+    it("offers the tasks of an answer that holds some", () => {
+      addSession(db, "s3", "api_server", 1798000200, [["user", "And?"], ["assistant", report({ ...TASK, branch: "bot/third" })]]);
+      assert.equal(space.cli("thread", "hermes:alpha")["tasks"], 1);
+      assert.equal(space.raw(["task", "hermes:alpha", "1"], env).json["branch"], "bot/third");
+    });
+
+    it("offers none once a later report holds none", () => {
+      addSession(db, "s4", "cron", 1798000300, [["assistant", "Nothing to do."]]);
+      db.close();
+      assert.equal(space.cli("thread", "hermes:alpha")["tasks"], 0);
     });
   });
 });

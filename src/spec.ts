@@ -6,7 +6,7 @@ export type Part = { kind: "text"; text: string } | { kind: "ui"; root: Node };
 type Check = (value: unknown) => boolean;
 
 const text: Check = (v) => typeof v === "string" || typeof v === "number";
-const words: Check = (v) => typeof v === "string" && v.trim() !== "";
+const seenWords: Check = (v) => typeof v === "string" && visibleOnly(v).trim() !== "";
 const tone: Check = (v) => ["neutral", "info", "success", "warning", "danger"].includes(v as string);
 const url: Check = (v) => typeof v === "string" && /^https?:\/\/\S+$/.test(v);
 const list = (item: Check): Check => (v) => Array.isArray(v) && v.every(item);
@@ -30,7 +30,7 @@ const COMPONENTS: Record<string, Check> = {
   Callout: shape({ text }, { title: text, tone }),
   Code: shape({ text }),
   Table: shape({ columns: list(text), rows: list(list(text)) }),
-  Task: shape({ repo: isRepo, branch: isBranchSafeAsArgumentAndPath, text: words }),
+  Task: shape({ repo: isRepo, branch: isBranchSafeAsArgumentAndPath, text: seenWords }),
 };
 
 const PARENTS = ["Stack", "Card"];
@@ -39,9 +39,14 @@ const MAX_ELEMENTS = 200;
 const STEERS_A_TERMINAL = "\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f";
 const TURNS_THE_READING_DIRECTION = "\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069";
 const NOT_PRINTABLE = new RegExp(`[${STEERS_A_TERMINAL}${TURNS_THE_READING_DIRECTION}]`, "g");
+const DRAWS_NOTHING = /\p{Default_Ignorable_Code_Point}/gu;
 
 function printable(text: string): string {
   return text.replace(NOT_PRINTABLE, "");
+}
+
+function visibleOnly(text: string): string {
+  return printable(text).replace(DRAWS_NOTHING, "");
 }
 
 export function oneLine(text: string): string {
@@ -70,7 +75,9 @@ export function toTree(spec: unknown): Node {
     if (typeof type !== "string" || !Object.hasOwn(COMPONENTS, type)) throw new Error(`no such component: ${type}`);
     if (!COMPONENTS[type]?.(props)) throw new Error(`${key}: the props do not fit ${type}`);
     if (!Array.isArray(children) || (children.length > 0 && !PARENTS.includes(type))) throw new Error(`${key} cannot have these children`);
-    return { type, props: clean(props) as Record<string, unknown>, children: children.map((child) => build(child, [...above, key])) };
+    const cleaned = clean(props) as Record<string, unknown>;
+    if (type === "Task") cleaned["text"] = visibleOnly(String(cleaned["text"]));
+    return { type, props: cleaned, children: children.map((child) => build(child, [...above, key])) };
   };
   return build(root, []);
 }
