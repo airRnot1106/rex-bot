@@ -92,8 +92,18 @@ describe("the store", () => {
     db.insert(makeRequest({ id: "live-1" }));
     db.insert(makeRequest({ id: "live-2" }));
     db.transition({ id: "live-2", expected: "pending", to: "approved", actor: "test", at: AT });
+    const ends = { "live-3": "executing", "live-4": "unknown", "live-5": "failed" } as const;
+    for (const [id, end] of Object.entries(ends)) {
+      db.insert(makeRequest({ id }));
+      db.transition({ id, expected: "pending", to: "approved", actor: "test", at: AT });
+      db.transition({ id, expected: "approved", to: "executing", actor: "test", at: AT });
+      if (end !== "executing") db.transition({ id, expected: "executing", to: end, actor: "test", at: AT });
+    }
     const shown = db.forSnapshot();
-    assert.deepEqual(shown.filter((r) => r.state === "pending" || r.state === "approved").map((r) => r.id), ["live-1", "live-2"]);
+    assert.deepEqual(
+      shown.filter((r) => r.state !== "rejected").map((r) => [r.id, r.state]),
+      [["live-1", "pending"], ["live-2", "approved"], ...Object.entries(ends)],
+    );
     const settled = shown.filter((r) => r.state === "rejected");
     assert.equal(settled.length, 10);
     assert.equal(settled[0]?.id, "settled-05");

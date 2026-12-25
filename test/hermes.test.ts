@@ -225,6 +225,11 @@ describe("the merge executor", () => {
     assert.equal((await run([])).result, "unknown");
   });
 
+  it("has refused when the tool cannot be started", async () => {
+    const outcome = await new MergeExecutor("/no/such/tool").run("k", "merge", target, () => {});
+    assert.equal(outcome.result, "refused");
+  });
+
   it("does nothing but merge", async () => {
     assert.equal((await run({ merged: true }, "close")).result, "refused");
   });

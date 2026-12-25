@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Target } from "../src/types.ts";
+import { self } from "../src/liveness.ts";
+import { Store } from "../src/store.ts";
+import type { Executor, Target } from "../src/types.ts";
+import { work as runWork } from "../src/work.ts";
 import { CLI } from "./helpers/cli.ts";
 import { type Harness, harness } from "./helpers/harness.ts";
 import { auditProblems } from "./helpers/invariants.ts";
 import { type MergeTool, mergeTool } from "./helpers/merge-tool.ts";
 import { makeRequest } from "./helpers/request.ts";
+
+const AT = "2026-12-24T00:00:00.000Z";
 
 function pullRequest(number: number): Target {
   return { kind: "pull_request", repo: "example/app", number, revision: "rev-one" };
@@ -80,6 +85,19 @@ describe("a merge tool that cannot say what happened", () => {
     assert.equal(tool.get(13).state, "MERGED");
   });
 
+  it("is not taken to have failed when it saw the pull request move and that cannot be checked", () => {
+    const { space, tool, work, states } = world();
+    approved(space, "r1", 12);
+    tool.set(12, { state: "OPEN", head: "rev-two" });
+    tool.fail("probe unreadable");
+    work();
+    assert.deepEqual(states(), ["r1 unknown"]);
+    tool.fail();
+    work();
+    assert.deepEqual(states(), ["r1 invalidated", "r1~2 pending"]);
+    assert.equal(space.store().get("r1~2")?.target?.revision, "rev-two");
+  });
+
   it("does not stop the run when it prints something that is not JSON", () => {
     const { space, tool, work, states } = world();
     approved(space, "r1", 12);
@@ -112,16 +130,64 @@ describe("a merge tool that refuses", () => {
   });
 });
 
+describe("a merge tool that cannot be started", () => {
+  it("has merged nothing, so the request has failed", () => {
+    const { space } = world();
+    approved(space, "r1", 12);
+    space.raw(["work"], { REX_BOT_EXECUTOR: "", REX_BOT_MERGE_TOOL: `${space.root}/no-such-tool` });
+    const request = space.store().get("r1");
+    assert.equal(request?.state, "failed");
+    assert.match(request?.note ?? "", /did not start/);
+  });
+});
+
+describe("a request that another run claimed first", () => {
+  it("is left to that run", async () => {
+    const { space } = world();
+    approved(space, "r1", 12);
+    const other = space.store();
+    class Late extends Store {
+      override nextApproved(): string | null {
+        const id = super.nextApproved();
+        if (id !== null) other.transition({ id, expected: "approved", to: "executing", actor: "work/claim", at: AT, patch: { owner: self() } });
+        return id;
+      }
+    }
+    const late = new Late(space.stateDir);
+    let runs = 0;
+    const executor: Executor = {
+      probe: () => ({ state: "open", revision: "rev-one" }),
+      run: () => {
+        runs++;
+        return { result: "done", note: null };
+      },
+    };
+    const report = await runWork(late, executor, () => new Date(AT));
+    late.close();
+    assert.equal(runs, 0);
+    assert.deepEqual(report.executed, []);
+    assert.equal(other.get("r1")?.state, "executing");
+  });
+});
+
 describe("a merge tool that outlives the run that started it", () => {
   it("is not asked about again, nor is the owner, until it has ended", async () => {
     const { space, tool, work, states } = world();
     approved(space, "r1", 12);
     tool.fail("merge slow");
-    const run = spawn(process.execPath, [CLI, "work"], { env: { ...process.env, ...space.env, ...tool.env }, stdio: "ignore" });
+    // Rex stops a command together with its process group
+    const run = spawn(process.execPath, [CLI, "work"], { env: { ...process.env, ...space.env, ...tool.env }, stdio: "ignore", detached: true });
+    after(() => {
+      try {
+        process.kill(-(run.pid as number), "SIGKILL");
+      } catch {
+        // already gone
+      }
+    });
     await until("the tool starts to merge", () => tool.log().some((step) => step.step === "merge"));
     const merging = tool.log().find((step) => step.step === "merge")?.pid as number;
     const gone = new Promise((resolve) => run.on("exit", resolve));
-    run.kill("SIGKILL");
+    process.kill(-(run.pid as number), "SIGKILL");
     await gone;
     assert.ok(running(merging), "the merge tool should have outlived the run");
 
