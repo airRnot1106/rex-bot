@@ -10,7 +10,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "node:test";
+import { after, it } from "node:test";
 import { type Owner, ownerOf } from "../src/liveness.ts";
 import { Store } from "../src/store.ts";
 import type { Executor, Outcome, Probe, RequestState, Target } from "../src/types.ts";
@@ -41,6 +41,18 @@ const OPS = [
 type Op = (typeof OPS)[number];
 
 class RunKilled extends Error {}
+
+// The processes that stand in for a merge tool, stopped when the search is over
+const standIns = new Set<number>();
+after(() => {
+  for (const pid of standIns) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+});
 
 class World implements Executor {
   pullRequest: { state: "open" | "done"; revision: string } = { state: "open", revision: "h1" };
@@ -74,6 +86,7 @@ class World implements Executor {
     if (this.mode === "offline") return { result: "unknown", note: "offline" };
     if (this.mode === "killed") {
       const child = spawn("sleep", ["600"], { detached: true, stdio: "ignore" });
+      standIns.add(child.pid as number);
       started(ownerOf(child.pid as number));
       this.tool = { child, revision: target.revision };
       throw new RunKilled();
