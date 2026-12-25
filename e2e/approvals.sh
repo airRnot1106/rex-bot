@@ -92,6 +92,25 @@ wait
 until_state two "done"
 check "20 keys in two panes make one effect" "done 1" "$(state two) $(effects two)"
 
+ask outlived
+shows "$a" "e2e outlived"
+slow=$home/.local/state/rex-bot/fake/slow
+touch "$slow"
+key "$a" y
+until_state outlived executing
+for _ in {1..40}; do
+	grep -q '"phase":"call","target":"example/outlived#' "$journal" && break
+	sleep 0.25
+done
+"$C" rex api call server.plugin_restart '{"name":"rex-bot"}' >/dev/null
+sleep 4
+key "$a" x
+check "a merge that outlives the pane is neither asked about again nor done" "executing 0 n" \
+	"$(state outlived) $(effects outlived) $(state 'outlived~2' | grep -q . && echo y || echo n)"
+rm "$slow"
+until_state outlived "done"
+check "and is done once it ends, without a key" "done 1" "$(state outlived) $(effects outlived)"
+
 ask reload
 shows "$a" "e2e reload"
 before=$(screen "$a")

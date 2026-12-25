@@ -6,6 +6,7 @@ local BIN = os.getenv("REX_BOT_BIN")
 local POLL_SECONDS = 1
 local REREAD_SECONDS = 30
 local STALE_SECONDS = 15
+local WORK_SECONDS = 10
 local CLI_TIMEOUT_SECONDS, MERGE_TIMEOUT_SECONDS = 20, 180
 local NEW_CARD_DELAY_SECONDS = 0.8
 local TWO_COLUMNS = 72
@@ -25,7 +26,7 @@ local function cli(...)
   if r == nil then return nil, tostring(err) end
   local ok, out = pcall(rex.json.decode, r.stdout)
   if ok and type(out) == "table" and out.error then return nil, out.error end
-  if not r.ok then return nil, r.stderr end
+  if not r.ok then return nil, r.stderr ~= "" and r.stderr or "rex-bot が結果を返しませんでした" end
   if not ok then return nil, "rex-bot printed something that is not JSON" end
   return out
 end
@@ -79,6 +80,12 @@ end
 local function poll(self)
   if self.cache.loading then return end
   local snapshot = self.cache.snapshot
+  -- Rex stops a run that takes too long, and no key may follow to start the one that settles what it left
+  if snapshot and view.in_flight(snapshot) and now() - (self.cache.worked or 0) >= WORK_SECONDS then
+    self.cache.worked = now()
+    cli("work")
+    return refresh(self)
+  end
   local seen = snapshot and stamps(snapshot)
   if seen and seen == self.cache.stamps and now() - self.cache.read < REREAD_SECONDS and not self.cache.error then
     self.cache.loaded = now()

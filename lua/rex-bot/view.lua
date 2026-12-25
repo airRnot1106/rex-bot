@@ -3,6 +3,16 @@ local M = {}
 M.WAITING = { pending = true }
 M.UNSETTLED = { pending = true, approved = true, executing = true, unknown = true }
 
+-- What a run of work may still settle without a key from the user
+local IN_FLIGHT = { approved = true, executing = true, unknown = true }
+
+function M.in_flight(snapshot)
+  for _, r in ipairs(snapshot.requests) do
+    if IN_FLIGHT[r.state] then return true end
+  end
+  return false
+end
+
 local STATE_LABEL = {
   pending = "承認待ち",
   approved = "実行待ち",
