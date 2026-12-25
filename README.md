@@ -65,9 +65,13 @@ The activity terminal comes back by itself when the Rex server restarts. It keep
 | Call | Response |
 |---|---|
 | `TOOL probe OWNER/NAME NUMBER` | `{"state": "OPEN", "head": COMMIT}`, where `state` becomes `MERGED` once merged. `{"errors": [TEXT]}` if it can't be determined |
-| `TOOL merge OWNER/NAME NUMBER COMMIT` | `{"merged": true}`, or `{"merged": false, "refused": [TEXT]}` |
+| `TOOL merge OWNER/NAME NUMBER COMMIT` | `{"merged": true}`, or `{"merged": false, "refused": [TEXT]}` once it is certain that nothing was merged. `{"errors": [TEXT]}` if it can't be determined |
 
 If the pull request's head is no longer `COMMIT`, `merge` must refuse and include `PR changed after the approval` in the `refused` list. You are then asked again at the new commit.
+
+After any other answer than `{"merged": true}`, and after no answer at all, the pull request is probed: a merged one is recorded as done. When `merge` can't say what happened and the pull request is still open, you are asked again.
+
+`merge` runs in a process group of its own and is never stopped: if Rex stops the command that started it, the card stays in progress until every process of that group has ended, and the pull request is probed then. Give the tool its own time limits.
 
 ## Public interface
 
@@ -90,6 +94,8 @@ It outputs `{"added": [ID], "withdrawn": [ID]}`. If any card is invalid, it outp
 | `target` | review | `{"kind": "pull_request", "repo": "OWNER/NAME", "number": 12, "revision": COMMIT}` |
 | `fields` | optional | Details shown below the title, as an array of `{"label": TEXT, "value": TEXT}` |
 | `options` | optional | Suggested answers to a question, as an array of strings |
+
+Each text is shown on one line: line breaks in `title`, `fields` and `options` become spaces.
 
 See [test/fixtures/cards.json](test/fixtures/cards.json) for example cards.
 
