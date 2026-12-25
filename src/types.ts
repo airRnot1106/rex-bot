@@ -1,3 +1,5 @@
+import type { Owner } from "./liveness.ts";
+
 export type RequestState =
   | "pending"
   | "approved"
@@ -69,5 +71,6 @@ export type Outcome = { result: "done" | "changed" | "refused" | "unknown"; note
 
 export interface Executor {
   probe(target: Target): Probe;
-  run(key: string, action: string, target: Target): Outcome | Promise<Outcome>;
+  /** Calls started with the process that acts, once there is one that may outlive the caller. */
+  run(key: string, action: string, target: Target, started: (tool: Owner) => void): Outcome | Promise<Outcome>;
 }

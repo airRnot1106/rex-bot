@@ -211,7 +211,7 @@ describe("the merge executor", () => {
   }
   const target = { kind: "pull_request" as const, repo: "o/r", number: 1, revision: "abc" };
 
-  const run = (printed: object, action = "merge") => executor(printed).run("k", action, target);
+  const run = (printed: object, action = "merge") => executor(printed).run("k", action, target, () => {});
 
   it("reports a merge, a PR that moved, and a refusal", async () => {
     assert.equal((await run({ merged: true })).result, "done");

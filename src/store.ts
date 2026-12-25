@@ -319,6 +319,13 @@ export class Store {
     }
   }
 
+  // The request stays executing, and is abandoned once this process is gone instead of the last one
+  handOver(id: string, owner: Owner): void {
+    this.#db
+      .prepare("update requests set owner_pid = ?, owner_start = ?, owner_host = ? where id = ? and state = 'executing'")
+      .run(owner.pid, owner.start, owner.host, id);
+  }
+
   audit(requestId?: string): AuditRow[] {
     const rows = (
       requestId === undefined

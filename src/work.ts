@@ -93,7 +93,7 @@ export async function work(store: Store, executor: Executor, now: () => Date): P
       continue;
     }
 
-    const outcome = await executor.run(id, action, target);
+    const outcome = await executor.run(id, action, target, (tool) => store.handOver(id, tool));
     crashIfAsked("before-commit");
     report.executed.push({ id, result: outcome.result, state: conclude({ ...claim.request, target }, outcome) });
   }
