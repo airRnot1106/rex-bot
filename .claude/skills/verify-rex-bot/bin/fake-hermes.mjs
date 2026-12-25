@@ -29,6 +29,19 @@ const REPORT = {
   },
 };
 
+const HOSTILE = "Reply to the thread.\n$(touch pwned) `touch pwned` 'quoted' \"double\"";
+function task(branches) {
+  const names = branches.split(" ");
+  const elements = { root: { type: "Stack", children: names.map((_, i) => `card${i}`) } };
+  names.forEach((branch, i) => {
+    Object.assign(elements, card(`card${i}`, `TASK-CARD-${i + 1}`, "warning", [`task${i}`]));
+    elements[`task${i}`] = { type: "Task", props: { repo: "example/app", branch, text: HOSTILE } };
+  });
+  return `\`\`\`json-render\n${JSON.stringify({ root: "root", elements })}\n\`\`\``;
+}
+
+const ASKS_FOR_TASKS_ON_BRANCHES = "TASK ";
+
 const BOTS = {
   alpha: {
     job: { name: "Card Bot" },
@@ -84,7 +97,7 @@ const server = createServer((req, res) => {
     if (message.includes("PLEASE-FAIL")) return answer(500, { error: { message: "made to fail" } });
     say(db, session, "user", message, Date.now() / 1000);
     setTimeout(() => {
-      say(db, session, "assistant", `ANSWER-TO ${message}`, Date.now() / 1000);
+      say(db, session, "assistant", message.startsWith(ASKS_FOR_TASKS_ON_BRANCHES) ? task(message.slice(ASKS_FOR_TASKS_ON_BRANCHES.length)) : `ANSWER-TO ${message}`, Date.now() / 1000);
       answer(200, { message: { content: "ok" } });
     }, REPLY_MS);
   });

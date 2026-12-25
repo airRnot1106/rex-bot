@@ -123,4 +123,25 @@ for _, lines in ipairs {
 end
 check("a line end in the text starts a new line", not broken, broken)
 
+local function drawn(props)
+  local out = {}
+  for _, line in ipairs(ui.parts({ { kind = "ui", root = node("Task", props) } }, 60, width)) do
+    out[#out + 1] = plain(line)
+  end
+  return table.concat(out, "\n")
+end
+local task = { repo = "example/app", branch = "fix/thing", number = "2" }
+task.text = "Reply with **this** `text`.\nSecond line"
+local shown = drawn(task)
+check(
+  "a task shows its number, where it is done and its text as written",
+  shown:find("着手 2", 1, true)
+    and shown:find("example/app  fix/thing", 1, true)
+    and shown:find("Reply with **this** `text`.", 1, true)
+    and shown:find("Second line", 1, true),
+  shown
+)
+task.number = nil
+check("a task of an earlier report has no number", not drawn(task):find("着手 %d"), drawn(task))
+
 os.exit(failed == 0 and 0 or 1)

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # A merge_tool for made-up pull requests. It records each call and each merge in journal.log.
-# While the file "slow" is there, a merge waits before it takes effect.
 set -euo pipefail
 root=$HOME/.local/state/rex-bot/fake
 target=$root/targets/${2//\//_}#$3.json
+merges_wait_while_this_is_there=$root/slow
 mkdir -p "$root/targets"
 note() {
 	jq -nc --arg phase "$1" --arg target "$2#$3" --arg revision "${4:-}" \
@@ -18,7 +18,7 @@ merge)
 		echo '{"merged":false,"refused":["PR changed after the approval"]}'
 		exit
 	fi
-	while [ -e "$root/slow" ]; do sleep 0.2; done
+	while [ -e "$merges_wait_while_this_is_there" ]; do sleep 0.2; done
 	note effect "$2" "$3" "$4"
 	jq -nc --arg head "$4" '{state: "MERGED", head: $head}' >"$target"
 	echo '{"merged":true}'

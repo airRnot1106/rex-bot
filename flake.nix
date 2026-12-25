@@ -102,6 +102,7 @@
                   pkgs.nodejs_24
                   pkgs.sqlite
                   pkgs.luajit
+                  pkgs.git
                 ];
               }
               ''

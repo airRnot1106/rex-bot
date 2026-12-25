@@ -204,6 +204,26 @@ function draw.Callout(props, limit, width)
   return surface(body, limit, width, PALETTE.overlay, { { text = "  " } })
 end
 
+local function verbatim_not_markdown(text, limit, width)
+  local out, none = {}, { text = "" }
+  for raw in (text:gsub("\r", "") .. "\n"):gmatch("(.-)\n") do
+    extend(out, markdown.wrap({ { text = raw } }, limit, width, none, none))
+  end
+  return out
+end
+
+function draw.Task(props, limit, width)
+  local inner = math.max(8, limit - 4)
+  local color = tone(props.number and "warning" or "neutral")
+  local title = "▶ " .. (props.number and ("着手 " .. props.number) or "着手（新しい報告があります）")
+  local none = { text = "" }
+  local body = markdown.wrap({ { text = title, bold = true, fg = color } }, inner, width, none, none)
+  local where = { text = props.repo .. "  " .. props.branch, fg = PALETTE.subtle }
+  extend(body, markdown.wrap({ where }, inner, width, none, none))
+  extend(body, verbatim_not_markdown(props.text, inner, width))
+  return surface(tint(body), limit, width, PALETTE.overlay, { { text = "  " } })
+end
+
 function draw.Code(props, limit, width)
   local body = {}
   for text in (props.text:gsub("\n+$", "") .. "\n"):gmatch("(.-)\n") do

@@ -62,6 +62,33 @@ export async function work(store: Store, executor: Executor, now: () => Date): P
     return settle(id, "executing", to, "work/execute", outcome.note) ? to : request.state;
   };
 
+  const lookUpRunsWithoutAnAnswer = () => {
+    for (const request of store.inState("unknown")) {
+      if (request.target === null) {
+        const note = "no target to look up";
+        if (settle(request.id, "unknown", "invalidated", "work/invalidate", note)) {
+          report.reconciled.push({ id: request.id, to: "invalidated", note });
+        }
+        continue;
+      }
+      const probed = executor.probe(request.target);
+      if (probed.state === "unreadable") continue;
+      if (probed.state === "done") {
+        const note = "the target is done, so the run had landed";
+        if (settle(request.id, "unknown", "done", "work/reconcile", note)) {
+          report.reconciled.push({ id: request.id, to: "done", note });
+        }
+        continue;
+      }
+      const note = "the run did not land, so a fresh request takes its place";
+      if (invalidate(request, "unknown", probed.revision, note)) {
+        report.reconciled.push({ id: request.id, to: "invalidated", note });
+      }
+    }
+  };
+
+  const takeBackFromToolThatEnded = (id: string) => store.handOver(id, self());
+
   for (const request of store.abandoned()) {
     const note = "the owner process is gone, so the result has to be looked up";
     if (settle(request.id, "executing", "unknown", "work/reconcile", note)) {
@@ -94,35 +121,12 @@ export async function work(store: Store, executor: Executor, now: () => Date): P
     }
 
     const outcome = await executor.run(id, action, target, (tool) => store.handOver(id, tool));
-    // The tool has ended, and this run settles the request, so another run must not take it as abandoned
-    store.handOver(id, self());
+    takeBackFromToolThatEnded(id);
     crashIfAsked("before-commit");
     report.executed.push({ id, result: outcome.result, state: conclude({ ...claim.request, target }, outcome) });
   }
 
-  // After the runs, so that a run without an answer is looked up at once
-  for (const request of store.inState("unknown")) {
-    if (request.target === null) {
-      const note = "no target to look up";
-      if (settle(request.id, "unknown", "invalidated", "work/invalidate", note)) {
-        report.reconciled.push({ id: request.id, to: "invalidated", note });
-      }
-      continue;
-    }
-    const probed = executor.probe(request.target);
-    if (probed.state === "unreadable") continue;
-    if (probed.state === "done") {
-      const note = "the target is done, so the run had landed";
-      if (settle(request.id, "unknown", "done", "work/reconcile", note)) {
-        report.reconciled.push({ id: request.id, to: "done", note });
-      }
-      continue;
-    }
-    const note = "the run did not land, so a fresh request takes its place";
-    if (invalidate(request, "unknown", probed.revision, note)) {
-      report.reconciled.push({ id: request.id, to: "invalidated", note });
-    }
-  }
+  lookUpRunsWithoutAnAnswer();
 
   return report;
 }

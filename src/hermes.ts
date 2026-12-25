@@ -23,7 +23,7 @@ type Job = {
   paused_reason?: string | null;
 };
 
-type Row = { id: number; session_id: string; role: string; content: string; timestamp: number };
+type Row = { id: number; session_id: string; source: string; role: string; content: string; timestamp: number };
 
 // A fork copies its parent's messages, which are older than the fork. Of a scheduled run only
 // the report counts, not its instructions. "[SILENT]" is how a run says that it has nothing to report.
@@ -128,7 +128,7 @@ export class HermesSource {
       dir,
       (db) =>
         db
-          .prepare(`select m.id, m.session_id, m.role, m.content, m.timestamp ${VISIBLE} order by m.timestamp desc, m.id desc limit ?`)
+          .prepare(`select m.id, m.session_id, s.source, m.role, m.content, m.timestamp ${VISIBLE} order by m.timestamp desc, m.id desc limit ?`)
           .all(limit) as Row[],
       [],
     );
@@ -138,6 +138,7 @@ export class HermesSource {
       text: row.content,
       at: iso(row.timestamp),
       delivery: "sent",
+      scheduled: row.source === "cron",
     }));
     const job = this.#job(dir);
     const failedAt = job.last_error ? utc(job.last_run_at) : null;
