@@ -93,7 +93,11 @@ function startTask(store: Store, botId: string, number: string): unknown {
   if (task === undefined) throw new Error(`${botId} の最新の報告に、着手 ${number} はありません`);
   const command: unknown = JSON.parse(process.env["REX_BOT_TASK_COMMAND"] || "[]");
   if (!Array.isArray(command) || !command.every((word) => typeof word === "string")) throw new Error("REX_BOT_TASK_COMMAND must be a JSON array of strings");
-  return { ...task, ...prepare(task, { repos, worktrees }), command: command.length === 0 ? [] : [...command, task.text] };
+  return { ...task, ...prepare(task, { repos, worktrees }), command: command.length === 0 ? [] : [...command, neverAnOption(task.text)] };
+}
+
+function neverAnOption(text: string): string {
+  return text.startsWith("-") ? `\n${text}` : text;
 }
 
 function decide(store: Store, id: string, decision: string, at: string): { request: InboxRequest } {

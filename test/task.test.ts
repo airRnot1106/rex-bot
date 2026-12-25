@@ -143,6 +143,23 @@ describe("a worktree for a task", () => {
     });
   });
 
+  describe("whose text starts with a dash", () => {
+    const space = harness();
+    const db = writeProfile(space.hermesHome, "alpha");
+    const texts = ["- Reply to the thread\n- Run the tests", "--version"];
+    addSession(db, "s1", "cron", 1798000000, [["assistant", report(...texts.map((text) => ({ ...TASK, text })))]]);
+    db.close();
+    const env = { REX_BOT_TASK_REPOS: repos, REX_BOT_TASK_WORKTREES: worktrees, REX_BOT_TASK_COMMAND: '["agent", "--go"]' };
+
+    texts.forEach((text, i) => {
+      it(`gives the program a line break before ${JSON.stringify(text)}, so that it is no option`, () => {
+        const started = space.raw(["task", "hermes:alpha", String(i + 1)], env).json;
+        assert.deepEqual(started["command"], ["agent", "--go", `\n${text}`]);
+        assert.equal(started["text"], text);
+      });
+    });
+  });
+
   describe("after a chat with the bot", () => {
     const space = harness();
     const db = writeProfile(space.hermesHome, "alpha");
