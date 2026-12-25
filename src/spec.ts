@@ -1,4 +1,4 @@
-import { isBranch, isRepo } from "./task.ts";
+import { isBranchSafeAsArgumentAndPath, isRepo } from "./task.ts";
 
 export type Node = { type: string; props: Record<string, unknown>; children: Node[] };
 export type Part = { kind: "text"; text: string } | { kind: "ui"; root: Node };
@@ -30,15 +30,18 @@ const COMPONENTS: Record<string, Check> = {
   Callout: shape({ text }, { title: text, tone }),
   Code: shape({ text }),
   Table: shape({ columns: list(text), rows: list(list(text)) }),
-  Task: shape({ repo: isRepo, branch: isBranch, text: words }),
+  Task: shape({ repo: isRepo, branch: isBranchSafeAsArgumentAndPath, text: words }),
 };
 
 const PARENTS = ["Stack", "Card"];
 const MAX_ELEMENTS = 200;
 
-// Without the characters that steer a terminal or turn the reading direction around
+const STEERS_A_TERMINAL = "\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f";
+const TURNS_THE_READING_DIRECTION = "\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069";
+const NOT_PRINTABLE = new RegExp(`[${STEERS_A_TERMINAL}${TURNS_THE_READING_DIRECTION}]`, "g");
+
 function printable(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+  return text.replace(NOT_PRINTABLE, "");
 }
 
 export function oneLine(text: string): string {

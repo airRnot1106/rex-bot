@@ -29,7 +29,6 @@ const REPORT = {
   },
 };
 
-// What a bot says when it leaves work to its owner: asked with "TASK BRANCH", or "TASK BRANCH BRANCH" for two
 const HOSTILE = "Reply to the thread.\n$(touch pwned) `touch pwned` 'quoted' \"double\"";
 function task(branches) {
   const names = branches.split(" ");
@@ -40,6 +39,8 @@ function task(branches) {
   });
   return `\`\`\`json-render\n${JSON.stringify({ root: "root", elements })}\n\`\`\``;
 }
+
+const ASKS_FOR_TASKS_ON_BRANCHES = "TASK ";
 
 const BOTS = {
   alpha: {
@@ -96,7 +97,7 @@ const server = createServer((req, res) => {
     if (message.includes("PLEASE-FAIL")) return answer(500, { error: { message: "made to fail" } });
     say(db, session, "user", message, Date.now() / 1000);
     setTimeout(() => {
-      say(db, session, "assistant", message.startsWith("TASK ") ? task(message.slice(5)) : `ANSWER-TO ${message}`, Date.now() / 1000);
+      say(db, session, "assistant", message.startsWith(ASKS_FOR_TASKS_ON_BRANCHES) ? task(message.slice(ASKS_FOR_TASKS_ON_BRANCHES.length)) : `ANSWER-TO ${message}`, Date.now() / 1000);
       answer(200, { message: { content: "ok" } });
     }, REPLY_MS);
   });

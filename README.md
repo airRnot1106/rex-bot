@@ -125,3 +125,5 @@ See [test/fixtures/cards.json](test/fixtures/cards.json) for example cards.
 ## Development
 
 Run `nix develop` for the development environment, and `nix flake check` for the checks that CI runs. To test the pane end to end, use the skill in [.claude/skills/verify-rex-bot](.claude/skills/verify-rex-bot/SKILL.md), which starts a throwaway Rex instance with mock bots.
+
+`test/explore.test.ts` searches the sequences of approvals, crashes and tool failures up to `REX_BOT_EXPLORE_DEPTH` steps, 40 unless set.

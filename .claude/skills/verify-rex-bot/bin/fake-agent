@@ -1,5 +1,4 @@
 #!/bin/sh
-# A program that a task starts. It writes down where it runs and the words it was given, one a line.
 {
 	pwd
 	git rev-parse --abbrev-ref HEAD

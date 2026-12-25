@@ -41,8 +41,7 @@ local function check_task(task)
   end
 end
 
--- The words of a command as a JSON array, for the environment of the pane
-local function words(command)
+local function json_array(command)
   local out = {}
   for i, word in ipairs(command or {}) do
     out[i] = '"' .. word:gsub('[%c"\\]', function(c)
@@ -137,10 +136,9 @@ function M.setup(opts)
   local env = {
     REX_BOT_BIN = opts.bin,
     REX_BOT_MERGE_TOOL = opts.merge_tool or "",
-    -- Empty folders mean that no task can be started from the pane
     REX_BOT_TASK_REPOS = task.repos or "",
     REX_BOT_TASK_WORKTREES = task.worktrees or "",
-    REX_BOT_TASK_COMMAND = words(task.command),
+    REX_BOT_TASK_COMMAND = json_array(task.command),
   }
 
   rex.plugin { name = "rex-bot", module = "rex-bot.block", env = env }

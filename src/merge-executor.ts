@@ -20,6 +20,10 @@ function parse(stdout: string): Result | null {
  *   TOOL probe OWNER/REPO NUMBER        { state, head }
  *   TOOL merge OWNER/REPO NUMBER HEAD   { merged, refused?, errors? }
  */
+function spawnInGroupOfItsOwn(program: string, args: string[]) {
+  return spawn(program, args, { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+}
+
 export class MergeExecutor implements Executor {
   #tool: string;
 
@@ -36,18 +40,14 @@ export class MergeExecutor implements Executor {
     return { state: state === "MERGED" ? "done" : "open", revision: head };
   }
 
-  async run(_key: string, action: string, target: Target, started: (tool: Owner) => void): Promise<Outcome> {
+  async run(_key: string, action: string, target: Target, toolStarted: (tool: Owner) => void): Promise<Outcome> {
     if (action !== "merge") return { result: "refused", note: `unknown action: ${action}` };
-    // In a group of its own, so that what the tool starts is still seen once the tool itself is gone
-    const child = spawn(this.#tool, ["merge", target.repo, String(target.number), target.revision], {
-      detached: true,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const child = spawnInGroupOfItsOwn(this.#tool, ["merge", target.repo, String(target.number), target.revision]);
     if (child.pid === undefined) {
       const error = await new Promise<Error>((resolve) => child.once("error", resolve));
       return { result: "refused", note: `the merge tool did not start: ${error.message}` };
     }
-    started(ownerOf(child.pid));
+    toolStarted(ownerOf(child.pid));
     let stdout = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     await new Promise((resolve) => child.once("close", resolve));

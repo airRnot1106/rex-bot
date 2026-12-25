@@ -62,14 +62,16 @@ describe("a worktree for a task", () => {
   git(repo, "commit", "-q", "-m", "one");
   git(repo, "remote", "add", "origin", origin);
   git(repo, "push", "-q", "-u", "origin", "main");
-  // A branch that only the remote has, as the branch of someone's pull request is
-  git(repo, "switch", "-q", "-c", "fix/thing");
-  writeFileSync(join(repo, "a.txt"), "two\n");
-  git(repo, "commit", "-q", "-am", "two");
-  const pushed = git(repo, "rev-parse", "HEAD");
-  git(repo, "push", "-q", "origin", "fix/thing");
-  git(repo, "switch", "-q", "main");
-  git(repo, "branch", "-q", "-D", "fix/thing");
+  const branchThatOnlyTheRemoteHas = (branch: string): string => {
+    git(repo, "switch", "-q", "-c", branch);
+    writeFileSync(join(repo, "a.txt"), "two\n");
+    git(repo, "commit", "-q", "-am", "two");
+    git(repo, "push", "-q", "origin", branch);
+    git(repo, "switch", "-q", "main");
+    git(repo, "branch", "-q", "-D", branch);
+    return git(repo, "rev-parse", `origin/${branch}`);
+  };
+  const pushed = branchThatOnlyTheRemoteHas("fix/thing");
   git(repo, "remote", "set-head", "origin", "main");
 
   const task = (branch: string) => ({ number: 1, title: "t", repo: "example/app", branch, text: "do it" });

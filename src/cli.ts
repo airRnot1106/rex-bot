@@ -73,19 +73,23 @@ function thread(store: Store, botId: string): Thread {
   return { botId, messages: messages.slice(-THREAD_LIMIT) };
 }
 
-// Only the last report of a bot leaves tasks: a later report without one says it is no longer there
-function shown(store: Store, botId: string): { thread: Thread & { messages: (Message & { parts: Part[] })[] }; tasks: Task[] } {
-  const { messages } = thread(store, botId);
-  const drawn = messages.map((message) => ({ ...message, parts: toParts(message.text) }));
-  const last = drawn.findLast((message) => message.author === "bot");
-  return { thread: { botId, messages: drawn }, tasks: last === undefined ? [] : tasksOf(last.parts) };
+type Drawn = Message & { parts: Part[] };
+
+function tasksOfLatestReportOnly(messages: Drawn[]): Task[] {
+  const latest = messages.findLast((message) => message.author === "bot");
+  return latest === undefined ? [] : tasksOf(latest.parts);
+}
+
+function threadWithTasks(store: Store, botId: string): { thread: Thread & { messages: Drawn[] }; tasks: Task[] } {
+  const drawn = thread(store, botId).messages.map((message) => ({ ...message, parts: toParts(message.text) }));
+  return { thread: { botId, messages: drawn }, tasks: tasksOfLatestReportOnly(drawn) };
 }
 
 function startTask(store: Store, botId: string, number: string): unknown {
   const repos = process.env["REX_BOT_TASK_REPOS"] ?? "";
   const worktrees = process.env["REX_BOT_TASK_WORKTREES"] ?? "";
   if (repos === "" || worktrees === "") throw new Error("task が未設定のため、着手できません");
-  const task = shown(store, botId).tasks.find((each) => String(each.number) === number);
+  const task = threadWithTasks(store, botId).tasks.find((each) => String(each.number) === number);
   if (task === undefined) throw new Error(`${botId} の最新の報告に、着手 ${number} はありません`);
   const command: unknown = JSON.parse(process.env["REX_BOT_TASK_COMMAND"] || "[]");
   if (!Array.isArray(command) || !command.every((word) => typeof word === "string")) throw new Error("REX_BOT_TASK_COMMAND must be a JSON array of strings");
@@ -266,7 +270,7 @@ async function run(argv: string[]): Promise<unknown> {
       case "snapshot":
         return snapshot(store, now);
       case "thread": {
-        const { thread: drawn, tasks } = shown(store, need(rest[0], "a bot id"));
+        const { thread: drawn, tasks } = threadWithTasks(store, need(rest[0], "a bot id"));
         return { ...drawn, tasks: tasks.length };
       }
       case "task":

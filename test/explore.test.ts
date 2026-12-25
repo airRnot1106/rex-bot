@@ -1,16 +1,10 @@
-// Every sequence of what the owner, a bot, the merge tool and a crash can do, against the
-// real store and the real work loop. The pull request is kept here, apart from the store, and
-// is what the store has to agree with in the end.
-// The search ends by itself: the head moves and the owner is asked again only so many times.
-//
-//   REX_BOT_EXPLORE_DEPTH=4 node --test test/explore.test.ts     a shorter search
-
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
+import { killGroupIfStillThere } from "./helpers/processes.ts";
 import { type Owner, ownerOf } from "../src/liveness.ts";
 import { Store } from "../src/store.ts";
 import type { Executor, Outcome, Probe, RequestState, Target } from "../src/types.ts";
@@ -42,15 +36,10 @@ type Op = (typeof OPS)[number];
 
 class RunKilled extends Error {}
 
-// The processes that stand in for a merge tool, stopped when the search is over
 const standIns = new Set<number>();
 after(() => {
   for (const pid of standIns) {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // already gone
-    }
+    killGroupIfStillThere(pid);
   }
 });
 
@@ -82,12 +71,12 @@ class World implements Executor {
     this.pullRequest = { state: "done", revision };
   }
 
-  run(_key: string, _action: string, target: Target, started: (tool: Owner) => void): Outcome {
+  run(_key: string, _action: string, target: Target, toolStarted: (tool: Owner) => void): Outcome {
     if (this.mode === "offline") return { result: "unknown", note: "offline" };
     if (this.mode === "killed") {
       const child = spawn("sleep", ["600"], { detached: true, stdio: "ignore" });
       standIns.add(child.pid as number);
-      started(ownerOf(child.pid as number));
+      toolStarted(ownerOf(child.pid as number));
       this.tool = { child, revision: target.revision };
       throw new RunKilled();
     }
@@ -155,7 +144,6 @@ async function play(ops: readonly Op[]): Promise<Run> {
       requests.map((request) => [request.id, request.state, request.target?.revision]),
     ]);
 
-    // Everything that was in the way goes away, and then the store has to agree with the pull request
     world.probeBroken = false;
     await world.toolEnds();
     await run("answers");
@@ -190,7 +178,6 @@ it(`agrees with the pull request after every sequence of up to ${DEPTH} steps`, 
       sequences++;
       if (seen.has(key)) continue;
       seen.add(key);
-      // The search is by breadth, so the first sequence that reaches a state is a shortest one
       for (const problem of problems) found.push(`${ops.join(" → ")}: ${problem}`);
       if (!tooLong) for (const op of OPS) next.push([...ops, op]);
     }

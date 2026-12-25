@@ -11,6 +11,7 @@ import { CLI } from "./helpers/cli.ts";
 import { type Harness, harness } from "./helpers/harness.ts";
 import { auditProblems } from "./helpers/invariants.ts";
 import { type MergeTool, mergeTool } from "./helpers/merge-tool.ts";
+import { killGroupIfStillThere } from "./helpers/processes.ts";
 import { makeRequest } from "./helpers/request.ts";
 
 const AT = "2026-12-24T00:00:00.000Z";
@@ -127,7 +128,6 @@ describe("a merge tool that refuses", () => {
     tool.fail("merge blocked");
     class Polled extends MergeExecutor {
       override probe(target: Target) {
-        // The pane starts a work of its own every few seconds
         work();
         return super.probe(target);
       }
@@ -196,13 +196,7 @@ describe("a merge tool that outlives the run that started it", () => {
     tool.fail("merge slow");
     // Rex stops a command together with its process group
     const run = spawn(process.execPath, [CLI, "work"], { env: { ...process.env, ...space.env, ...tool.env }, stdio: "ignore", detached: true });
-    after(() => {
-      try {
-        process.kill(-(run.pid as number), "SIGKILL");
-      } catch {
-        // already gone
-      }
-    });
+    after(() => killGroupIfStillThere(run.pid as number));
     await until("the tool starts to merge", () => tool.log().some((step) => step.step === "merge"));
     const merging = tool.log().find((step) => step.step === "merge")?.pid as number;
     const gone = new Promise((resolve) => run.on("exit", resolve));

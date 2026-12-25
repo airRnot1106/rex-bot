@@ -3,12 +3,11 @@ local M = {}
 M.WAITING = { pending = true }
 M.UNSETTLED = { pending = true, approved = true, executing = true, unknown = true }
 
--- What a run of work may still settle without a key from the user
-local IN_FLIGHT = { approved = true, executing = true, unknown = true }
+local SETTLED_BY_WORK_WITHOUT_A_KEY = { approved = true, executing = true, unknown = true }
 
-function M.in_flight(snapshot)
+function M.left_to_work(snapshot)
   for _, r in ipairs(snapshot.requests) do
-    if IN_FLIGHT[r.state] then return true end
+    if SETTLED_BY_WORK_WITHOUT_A_KEY[r.state] then return true end
   end
   return false
 end

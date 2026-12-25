@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Work a bot leaves to its owner: t and its number open a session in a worktree of the task's branch.
 . "$(dirname "$0")/lib.sh"
 
 g() { git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "${@:2}"; }
@@ -11,10 +10,12 @@ echo one >"$app/a.txt"
 g "$app" add . && g "$app" commit -q -m one
 g "$app" remote add origin "$home/origin.git"
 g "$app" push -q -u origin main && g "$app" remote set-head origin main
-# A branch that only the remote has, as the branch of a pull request is
-g "$app" switch -q -c fix/thing && echo two >"$app/a.txt" && g "$app" commit -q -am two
-pushed=$(g "$app" rev-parse HEAD)
-g "$app" push -q origin fix/thing && g "$app" switch -q main && g "$app" branch -q -D fix/thing
+branch_that_only_the_remote_has() {
+	g "$app" switch -q -c "$1" && echo two >"$app/a.txt" && g "$app" commit -q -am two
+	g "$app" push -q origin "$1" && g "$app" switch -q main && g "$app" branch -q -D "$1"
+}
+branch_that_only_the_remote_has fix/thing
+pushed=$(g "$app" rev-parse origin/fix/thing)
 
 sessions() { "$C" rex ls | tail -n +2 | wc -l | tr -d ' '; }
 ask_for() {
@@ -32,7 +33,7 @@ check "and t does nothing there" "$before" "$(sessions)"
 ask_for "fix/thing bot/new"
 passes "a task shows in the report" "$C" wait "着手 2"
 check "with its number, its repository and branch, and the key" yyy "$(shown '着手 1' 'example/app  fix/thing' 't 着手')"
-# shellcheck disable=SC2016 # the text is meant to reach the screen as it is
+# shellcheck disable=SC2016
 check "its text is shown as written" y "$(shown '$(touch pwned)')"
 "$C" proof task-before >/dev/null
 

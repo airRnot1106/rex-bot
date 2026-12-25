@@ -204,7 +204,14 @@ function draw.Callout(props, limit, width)
   return surface(body, limit, width, PALETTE.overlay, { { text = "  " } })
 end
 
--- The text goes to a program as it is, so it is shown as it is, and not as Markdown
+local function verbatim_not_markdown(text, limit, width)
+  local out, none = {}, { text = "" }
+  for raw in (text:gsub("\r", "") .. "\n"):gmatch("(.-)\n") do
+    extend(out, markdown.wrap({ { text = raw } }, limit, width, none, none))
+  end
+  return out
+end
+
 function draw.Task(props, limit, width)
   local inner = math.max(8, limit - 4)
   local color = tone(props.number and "warning" or "neutral")
@@ -213,9 +220,7 @@ function draw.Task(props, limit, width)
   local body = markdown.wrap({ { text = title, bold = true, fg = color } }, inner, width, none, none)
   local where = { text = props.repo .. "  " .. props.branch, fg = PALETTE.subtle }
   extend(body, markdown.wrap({ where }, inner, width, none, none))
-  for raw in (props.text:gsub("\r", "") .. "\n"):gmatch("(.-)\n") do
-    extend(body, markdown.wrap({ { text = raw } }, inner, width, none, none))
-  end
+  extend(body, verbatim_not_markdown(props.text, inner, width))
   return surface(tint(body), limit, width, PALETTE.overlay, { { text = "  " } })
 end
 

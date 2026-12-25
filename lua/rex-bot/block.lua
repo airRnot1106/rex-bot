@@ -8,8 +8,7 @@ local REREAD_SECONDS = 30
 local STALE_SECONDS = 15
 local WORK_SECONDS = 10
 local CLI_TIMEOUT_SECONDS = 20
--- A merge and the fetch before a worktree go over the network
-local SLOW_SECONDS = { work = 180, task = 120 }
+local NETWORK_TIMEOUT_SECONDS = { work = 180, task = 120 }
 local NEW_CARD_DELAY_SECONDS = 0.8
 local TWO_COLUMNS = 72
 
@@ -24,7 +23,7 @@ local function now()
 end
 
 local function cli(...)
-  local r, err = rex.exec({ BIN, ... }, { timeout = SLOW_SECONDS[...] or CLI_TIMEOUT_SECONDS })
+  local r, err = rex.exec({ BIN, ... }, { timeout = NETWORK_TIMEOUT_SECONDS[...] or CLI_TIMEOUT_SECONDS })
   if r == nil then return nil, tostring(err) end
   local ok, out = pcall(rex.json.decode, r.stdout)
   if ok and type(out) == "table" and out.error then return nil, out.error end
@@ -79,15 +78,21 @@ local function stamps(snapshot)
   return r and r.stdout
 end
 
+local function settle_what_a_stopped_run_left(self)
+  local snapshot = self.cache.snapshot
+  if not snapshot or not view.left_to_work(snapshot) or now() - (self.cache.worked or 0) < WORK_SECONDS then
+    return false
+  end
+  self.cache.worked = now()
+  cli("work")
+  refresh(self)
+  return true
+end
+
 local function poll(self)
   if self.cache.loading then return end
+  if settle_what_a_stopped_run_left(self) then return end
   local snapshot = self.cache.snapshot
-  -- Rex stops a run that takes too long, and no key may follow to start the one that settles what it left
-  if snapshot and view.in_flight(snapshot) and now() - (self.cache.worked or 0) >= WORK_SECONDS then
-    self.cache.worked = now()
-    cli("work")
-    return refresh(self)
-  end
   local seen = snapshot and stamps(snapshot)
   if seen and seen == self.cache.stamps and now() - self.cache.read < REREAD_SECONDS and not self.cache.error then
     self.cache.loaded = now()
@@ -152,12 +157,15 @@ local function reply(self)
   if text then act(self, "reply", row.bot.id, text) end
 end
 
--- Opens a session in the worktree of a task. Its number is typed, so that no single key starts a program.
+local function confirm_by_typed_number(self, count)
+  return ask(self, count == 1 and "着手する番号 (1)" or ("着手する番号 (1〜%d)"):format(count))
+end
+
 local function start_task(self)
   local row, thread = current(self), self.cache.thread
   local count = thread and thread.tasks or 0
   if not row or row.request or count == 0 then return end
-  local number = ask(self, count == 1 and "着手する番号 (1)" or ("着手する番号 (1〜%d)"):format(count))
+  local number = confirm_by_typed_number(self, count)
   if not number then return end
   local task, err = cli("task", row.bot.id, number)
   if not task then

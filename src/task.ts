@@ -1,6 +1,3 @@
-// A task is work a bot leaves to its owner: a repository, a branch and what to do there. The owner
-// picks it up in a worktree of that branch.
-
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -16,8 +13,7 @@ export function isRepo(value: unknown): boolean {
   return names.length === 2 && names.every((name) => NAME.test(name) && !name.endsWith(".git"));
 }
 
-// Narrower than what git takes for a branch, so that it is also a safe argument and a safe path
-export function isBranch(value: unknown): boolean {
+export function isBranchSafeAsArgumentAndPath(value: unknown): boolean {
   if (typeof value !== "string" || value.length > 200) return false;
   return value.split("/").every((name) => NAME.test(name) && !name.includes("..") && !name.endsWith(".") && !name.endsWith(".lock"));
 }
@@ -60,7 +56,7 @@ function checkedOutAt(dir: string, branch: string): string | null {
 }
 
 export function prepare(task: Task, folders: { repos: string; worktrees: string }): { path: string; created: boolean } {
-  if (!isRepo(task.repo) || !isBranch(task.branch)) throw new Error("the task does not name a repository and a branch");
+  if (!isRepo(task.repo) || !isBranchSafeAsArgumentAndPath(task.branch)) throw new Error("the task does not name a repository and a branch");
   const repo = join(folders.repos, task.repo);
   if (!existsSync(join(repo, ".git"))) throw new Error(`no repository at ${repo}`);
   git(repo, "fetch", "--quiet", "origin");

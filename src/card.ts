@@ -16,8 +16,7 @@ function text(raw: Raw, key: string, what: string): string {
   return value;
 }
 
-// The pane draws each of these as one row, and a line break in it would draw a row the bot made up
-function shown(raw: Raw, key: string, what: string): string {
+function requiredOnOneLine(raw: Raw, key: string, what: string): string {
   return text({ [key]: oneLine(text(raw, key, what)) }, key, what);
 }
 
@@ -30,7 +29,7 @@ function list<T>(value: unknown, what: string, item: (value: unknown) => T): T[]
 function field(value: unknown): { label: string; value: string } {
   const raw = object(value, "one of a card's fields");
   if (typeof raw["value"] !== "string") throw new Error("one of a card's fields needs value, a text");
-  return { label: shown(raw, "label", "one of a card's fields"), value: oneLine(raw["value"]) };
+  return { label: requiredOnOneLine(raw, "label", "one of a card's fields"), value: oneLine(raw["value"]) };
 }
 
 function option(value: unknown): string {
@@ -59,7 +58,7 @@ export function parseCard(value: unknown, now: string): InboxRequest {
     id,
     botId: text(raw, "botId", "a card"),
     kind,
-    title: shown(raw, "title", "a card"),
+    title: requiredOnOneLine(raw, "title", "a card"),
     fields: list(raw["fields"], "a card's fields", field),
     options: list(raw["options"], "a card's options", option),
     action: kind === "review" ? "merge" : null,
