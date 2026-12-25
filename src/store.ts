@@ -400,8 +400,14 @@ export class Store {
   offer(botId: string, requests: InboxRequest[], at: string): { added: string[]; withdrawn: string[] } {
     const ids = new Set(requests.map((request) => request.id));
     const added = requests.filter((request) => this.insert(request)).map((request) => request.id);
+    // A card that asks again about a target that moved stands for the card it replaced
+    const replaced = new Map(this.all().flatMap((request) => (request.replacedBy === null ? [] : [[request.replacedBy, request.id]])));
+    const first = (id: string): string => {
+      for (let earlier = replaced.get(id); earlier !== undefined; earlier = replaced.get(id)) id = earlier;
+      return id;
+    };
     const withdrawn = this.inState("pending")
-      .filter((request) => request.botId === botId && !ids.has(request.id))
+      .filter((request) => request.botId === botId && !ids.has(first(request.id)))
       .filter(({ id }) => {
         const patch = { note: "対象から外れました" };
         return this.transition({ id, expected: "pending", to: "invalidated", actor: "offer", at, patch }).ok;

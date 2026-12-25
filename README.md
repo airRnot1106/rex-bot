@@ -79,7 +79,7 @@ The `offer` command, the card format, and `format.md` are stable and covered by 
 
 ### `rex-bot offer BOT FILE`
 
-Sets a bot's pending cards. `BOT` is `hermes:PROFILE`, where `PROFILE` is the name of its Hermes profile. `FILE` contains a JSON array of cards; pass `-` to read from stdin. You are asked about each `id` only once. Any pending card omitted from the array is withdrawn, so pass the entire array every time.
+Sets a bot's pending cards. `BOT` is `hermes:PROFILE`, where `PROFILE` is the name of its Hermes profile. `FILE` contains a JSON array of cards; pass `-` to read from stdin. You are asked about each `id` only once. Any pending card omitted from the array is withdrawn, so pass the entire array every time. A card that asks again about a pull request that moved takes the place of the card it came from: it stays while that card is in the array, and is withdrawn once it is not.
 
 It outputs `{"added": [ID], "withdrawn": [ID]}`. If any card is invalid, it outputs `{"error": TEXT}`, exits with code 1, and makes no changes.
 

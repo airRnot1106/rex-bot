@@ -197,6 +197,21 @@ describe("what a bot offers for approval", () => {
     assert.deepEqual(store.offer("keeper", [b, c], at), { added: ["c"], withdrawn: ["a"] });
     assert.deepEqual(store.all().map((r) => [r.id, r.state]).sort(), [["a", "invalidated"], ["b", "rejected"], ["c", "pending"], ["other", "pending"]]);
   });
+
+  it("keeps the card that asks again about a target that moved, for as long as the bot offers the first card", () => {
+    const store = harness().store();
+    const at = "2026-12-24T00:00:00.000Z";
+    const a = makeRequest({ id: "a", botId: "keeper" });
+    const again = { ...a, id: "a~2" };
+    store.offer("keeper", [a], at);
+    store.transition({ id: "a", expected: "pending", to: "invalidated", actor: "test", at, patch: { replacedBy: "a~2" }, alsoInsert: again });
+
+    assert.deepEqual(store.offer("keeper", [a], at), { added: [], withdrawn: [] });
+    assert.equal(store.get("a~2")?.state, "pending");
+
+    assert.deepEqual(store.offer("keeper", [], at), { added: [], withdrawn: ["a~2"] });
+    assert.equal(store.get("a~2")?.state, "invalidated");
+  });
 });
 
 describe("the merge executor", () => {
