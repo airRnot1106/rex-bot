@@ -21,6 +21,8 @@ function pullRequest() {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : { state: "OPEN", head: "rev-one" };
 }
 
+// node --test runs every file under test/, this one too, and then there is no command
+if (command === undefined) process.exit(0);
 note(command);
 if (command === "probe") {
   if (told("probe unreadable")) answer({ errors: ["offline"] }, 1);

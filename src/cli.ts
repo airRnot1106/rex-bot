@@ -271,7 +271,7 @@ async function run(argv: string[]): Promise<unknown> {
       case "work": {
         const merging = executor();
         store.waitingBots().forEach(deliverLater);
-        return merging === null ? { reconciled: [], executed: [] } : work(store, merging, () => new Date());
+        return merging === null ? { reconciled: [], executed: [] } : await work(store, merging, () => new Date());
       }
       case "offer": {
         const botId = need(rest[0], "a bot id");

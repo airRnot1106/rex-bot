@@ -211,18 +211,26 @@ describe("the merge executor", () => {
   }
   const target = { kind: "pull_request" as const, repo: "o/r", number: 1, revision: "abc" };
 
-  it("reports a merge, a PR that moved, and a refusal", () => {
-    assert.equal(executor({ merged: true }).run("k", "merge", target).result, "done");
-    assert.equal(executor({ merged: false, refused: ["PR changed after the approval"] }).run("k", "merge", target).result, "changed");
-    assert.deepEqual(executor({ merged: false, refused: ["conflict"] }).run("k", "merge", target), { result: "failed", note: "conflict" });
+  const run = (printed: object, action = "merge") => executor(printed).run("k", action, target);
+
+  it("reports a merge, a PR that moved, and a refusal", async () => {
+    assert.equal((await run({ merged: true })).result, "done");
+    assert.equal((await run({ merged: false, refused: ["PR changed after the approval"] })).result, "changed");
+    assert.deepEqual(await run({ merged: false, refused: ["conflict"] }), { result: "refused", note: "conflict" });
   });
 
-  it("does nothing but merge", () => {
-    assert.equal(executor({ merged: true }).run("k", "close", target).result, "failed");
+  it("does not take an answer without a verdict for a refusal", async () => {
+    assert.deepEqual(await run({ errors: ["offline"] }), { result: "unknown", note: "offline" });
+    assert.equal((await run({ merged: false })).result, "unknown");
+    assert.equal((await run([])).result, "unknown");
+  });
+
+  it("does nothing but merge", async () => {
+    assert.equal((await run({ merged: true }, "close")).result, "refused");
   });
 
   it("reads where a PR stands", () => {
     assert.deepEqual(executor({ state: "MERGED", head: "abc" }).probe(target), { state: "done", revision: "abc" });
-    assert.throws(() => executor({ errors: ["offline"] }).probe(target), /offline/);
+    assert.deepEqual(executor({ errors: ["offline"] }).probe(target), { state: "unreadable", note: "offline" });
   });
 });
