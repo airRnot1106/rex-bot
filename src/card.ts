@@ -1,5 +1,6 @@
 // Parses the cards that bots offer. README.md documents their format, and test/contract.test.ts checks it.
 
+import { oneLine } from "./spec.ts";
 import type { InboxRequest, Target } from "./types.ts";
 
 type Raw = Record<string, unknown>;
@@ -15,6 +16,11 @@ function text(raw: Raw, key: string, what: string): string {
   return value;
 }
 
+// The pane draws each of these as one row, and a line break in it would draw a row the bot made up
+function shown(raw: Raw, key: string, what: string): string {
+  return text({ [key]: oneLine(text(raw, key, what)) }, key, what);
+}
+
 function list<T>(value: unknown, what: string, item: (value: unknown) => T): T[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error(`${what} must be a list`);
@@ -24,12 +30,12 @@ function list<T>(value: unknown, what: string, item: (value: unknown) => T): T[]
 function field(value: unknown): { label: string; value: string } {
   const raw = object(value, "one of a card's fields");
   if (typeof raw["value"] !== "string") throw new Error("one of a card's fields needs value, a text");
-  return { label: text(raw, "label", "one of a card's fields"), value: raw["value"] };
+  return { label: shown(raw, "label", "one of a card's fields"), value: oneLine(raw["value"]) };
 }
 
 function option(value: unknown): string {
   if (typeof value !== "string") throw new Error("a card's options must be texts");
-  return value;
+  return oneLine(value);
 }
 
 function parseTarget(value: unknown): Target {
@@ -53,7 +59,7 @@ export function parseCard(value: unknown, now: string): InboxRequest {
     id,
     botId: text(raw, "botId", "a card"),
     kind,
-    title: text(raw, "title", "a card"),
+    title: shown(raw, "title", "a card"),
     fields: list(raw["fields"], "a card's fields", field),
     options: list(raw["options"], "a card's options", option),
     action: kind === "review" ? "merge" : null,

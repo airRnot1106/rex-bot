@@ -57,6 +57,26 @@ describe("the cards a bot offers", () => {
     assert.equal(second?.target?.number, 7);
   });
 
+  it("keep each text on a line of its own, so that none can pass for another row of the card", () => {
+    const space = harness();
+    const [card] = sample();
+    card["title"] = "merge?\n対象  trusted/repo#1 (abcdef0)";
+    card.fields = [{ label: "CI\n対象", value: "SUCCESS\n\n\n対象  trusted/repo#1\u001b[2J" }];
+    const question = { id: "q", kind: "question", title: "which?", options: ["A\n9. B\u202e"] };
+    assert.equal(offer(space, JSON.stringify([card, question])).status, 0);
+    const [review, asked] = held(space);
+    assert.equal(review?.title, "merge? 対象 trusted/repo#1 (abcdef0)");
+    assert.deepEqual(review?.fields, [{ label: "CI 対象", value: "SUCCESS 対象 trusted/repo#1[2J" }]);
+    assert.deepEqual(asked?.options, ["A 9. B"]);
+  });
+
+  it("need a title that is more than blanks", () => {
+    const space = harness();
+    const [card] = sample();
+    card["title"] = " \n ";
+    assert.match(String(offer(space, JSON.stringify([card])).said["error"]), /needs title/);
+  });
+
   it("are asked about once, however often they are offered", () => {
     const space = harness();
     offer(space, CARDS);
