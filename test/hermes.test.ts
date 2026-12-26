@@ -91,6 +91,14 @@ describe("the Hermes source", () => {
     assert.equal(source({}, "2026-12-24T00:30:00.000Z").hermes.bots(now)[0]?.unread, 0);
   });
 
+  it("reads no more than the newest 200 messages of a bot", () => {
+    const { hermes, db } = source();
+    for (let i = 1; i <= 200; i++) addSession(db, `run-${i}`, "cron", RUN_AT + i * 3600, [["assistant", `report ${i}`]]);
+    const [bot] = hermes.bots(new Date("2026-12-24T01:00:00Z"));
+    assert.equal(bot?.unread, 200);
+    assert.equal(bot?.preview, "report 200");
+  });
+
   it("calls a bot working during a run", () => {
     const { hermes, db } = source();
     addSession(db, "live", "cron", RUN_AT + 60, [], null);
